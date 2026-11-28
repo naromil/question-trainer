@@ -2430,14 +2430,39 @@
     renderGraded(record, true);
   }
 
+  /* Moving on is the reward for an answer: the graded card slides out to the
+   * left, then the next question comes in from the right and the dot of the
+   * question just answered pops. The exit takes LEAVE_MS; input during it is
+   * ignored, so a double Enter can't skip a question. Reduced motion skips the
+   * exit and goes straight on. */
+  var LEAVE_MS = 170;
+  var advancing = null;
+
   function nextQuestion() {
-    if (!session.checked) return;
+    if (!session || !session.checked || advancing) return;
+    var card = document.getElementById('qcard');
+    if (reduceMotion() || !card) { advance(); return; }
+    var current = session;
+    card.classList.add('q-leave');
+    advancing = setTimeout(function () {
+      advancing = null;
+      /* The view may have changed during the exit (nav click, ended session):
+       * only go on from the same card of the same session. */
+      if (session !== current || !card.isConnected) return;
+      advance();
+    }, LEAVE_MS);
+  }
+
+  function advance() {
+    var answered = session.index;
     session.index += 1;
     if (session.index >= session.questions.length) {
       renderResults();
     } else {
       showQuestion(session.index, false, true);
       persistSession();
+      var dot = document.querySelectorAll('#dots .dot')[answered];
+      if (dot && !reduceMotion()) dot.classList.add('pop');
     }
     window.scrollTo(0, 0);
   }
