@@ -243,7 +243,7 @@ kbd {
 .tag.proficient { background: var(--blue-soft); color: var(--blue); border-color: transparent; }
 .tag.mastered { background: var(--green-soft); color: var(--green); border-color: transparent; }
 .tag.warn { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
-.tag.due { background: var(--purple); color: var(--on-purple); border-color: transparent; }
+.tag.due { background: transparent; color: var(--purple); border-color: var(--purple); }
 .tag.archived { background: var(--card-2); color: var(--ink-3); border-style: dashed; }
 
 .bar { height: 7px; background: var(--card-2); border-radius: 999px; overflow: hidden; }
