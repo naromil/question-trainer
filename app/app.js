@@ -117,10 +117,16 @@
   function clampInt(n, lo, hi) { return Math.min(hi, Math.max(lo, n | 0)); }
   function letterFor(index) { return C.letterFor(index); }
   /* The line under a mastery bar. Never-attempted rows omit the first-try
-   * share: "0% first try" would read like a measured failure. */
-  function metaText(row) {
-    var text = row.points + '% mastery · ' +
-      row.attempted + '/' + row.total + ' answered';
+   * share: "0% first try" would read like a measured failure. With markDone
+   * (unit rows), a unit whose every question was answered at least once gets
+   * its "X/X answered" boxed, so completed units stand out. */
+  function metaText(row, markDone) {
+    var answered = row.attempted + '/' + row.total + ' answered';
+    if (markDone && row.total > 0 && row.attempted >= row.total) {
+      answered = '<span class="answered-all" title="Every question answered at least once">' +
+        answered + '</span>';
+    }
+    var text = row.points + '% mastery · ' + answered;
     if (row.attempted > 0) text += ' · ' + row.accuracy + '% first try';
     return text;
   }
@@ -930,7 +936,7 @@
   /* One unit inside a set card: its mastery and coverage, what is due, and the
    * same three options a set has. */
   function unitRowHTML(row) {
-    var meta = metaText(row);
+    var meta = metaText(row, true);
     return '<li class="unit-row">' +
       '<div class="unit-head"><b>' + esc(row.title) + '</b>' +
         (row.due ? '<span class="tag due">' + row.due + ' due</span>' : '') + '</div>' +
@@ -1335,7 +1341,7 @@
         ? '<div class="set-units"><h4>Units</h4><ul class="unit-list">' +
           row.unitRows.map(function (unitRow) {
             return '<li class="unit-row"><div class="unit-head"><b>' + esc(unitRow.title) +
-              '</b></div><div class="meta small">' + metaText(unitRow) +
+              '</b></div><div class="meta small">' + metaText(unitRow, true) +
               (unitRow.due ? ' · ' + unitRow.due + ' due' : '') +
               '</div></li>';
           }).join('') + '</ul></div>'

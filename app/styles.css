@@ -340,6 +340,7 @@ kbd {
 .unit-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
 .unit-head b { font-size: .95rem; }
 .unit-row .meta { font-size: .78rem; color: var(--ink-3); }
+.answered-all { border: 1px solid var(--green); border-radius: 0; color: var(--green); padding: 0 .3rem; }
 .unit-bar { height: 5px; }
 .unit-actions { gap: .35rem; }
 .unit-actions .btn { padding: .2rem .65rem; font-size: .78rem; }
