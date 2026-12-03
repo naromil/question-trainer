@@ -2460,15 +2460,12 @@
   }
 
   function advance() {
-    var answered = session.index;
     session.index += 1;
     if (session.index >= session.questions.length) {
       renderResults();
     } else {
       showQuestion(session.index, false, true);
       persistSession();
-      var dot = document.querySelectorAll('#dots .dot')[answered];
-      if (dot && !reduceMotion()) dot.classList.add('pop');
     }
     window.scrollTo(0, 0);
   }

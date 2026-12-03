@@ -582,11 +582,6 @@ kbd {
   from { opacity: 0; transform: translateX(22px); }
   to { opacity: 1; transform: none; }
 }
-@keyframes dot-pop {
-  0% { transform: scaleY(1); }
-  40% { transform: scaleY(2.2); box-shadow: 0 0 0 3px var(--line-2); }
-  100% { transform: scaleY(1); }
-}
 @keyframes letter-pop {
   0% { transform: scale(.82); }
   55% { transform: scale(1.14); }
@@ -689,8 +684,6 @@ kbd {
   animation: choice-in .44s cubic-bezier(.22, 1.3, .36, 1) both;
   animation-delay: calc(110ms + var(--i) * 55ms);
 }
-/* The dot of the question just answered pops as the next one arrives. */
-.dot.pop { animation: dot-pop .45s cubic-bezier(.34, 1.56, .64, 1); }
 #qcard.fx-correct { animation: fx-ring .55s ease-out, fx-bounce .5s ease-out; }
 #qcard.fx-streak { animation: fx-ring-streak .7s ease-out, fx-bounce .5s ease-out; }
 #qcard.fx-wrong { animation: fx-shake .4s ease-out; }
