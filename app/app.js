@@ -788,11 +788,16 @@
         due + ' due</span>' : '');
   }
 
-  function setActiveNav(path) {
-    /* Practice, the browser and search belong to the set list, not to their own
-     * nav entries. */
-    var active = path === '/practice' || path === '/browse' || path === '/search'
-      ? '/' : path;
+  function setActiveNav(route) {
+    /* Practice, the browser and search belong to the list their set is on: the
+     * set list, or the Archive for an archived set. */
+    var path = route.path;
+    var active = path;
+    if (path === '/practice' || path === '/browse') {
+      active = homeOf(route.params.get('set') || '').route;
+    } else if (path === '/search') {
+      active = '/';
+    }
     $$('#nav a').forEach(function (link) {
       if (link.getAttribute('data-route') === active) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
@@ -891,7 +896,7 @@
       var main = document.getElementById('main');
       if (main) main.focus({ preventScroll: true });
     }
-    setActiveNav(route.path);
+    setActiveNav(route);
     renderNotice();
     renderPills();
 
@@ -933,9 +938,17 @@
     return href;
   }
 
+  /* Where a set's screens go back to: the Archive for an archived set (that is
+   * where its Practice, Review and Browse were opened), else the set list. */
+  function homeOf(setId) {
+    return state && state.archived && state.archived[setId]
+      ? { route: '/archive', href: '#/archive', back: '← Archive', label: 'Back to the Archive' }
+      : { route: '/', href: '#/', back: '← Sets', label: 'Back to sets' };
+  }
+
   /* One unit inside a set card: its mastery and coverage, what is due, and the
    * same three options a set has. */
-  function unitRowHTML(row) {
+  function unitRowHTML(row, archived) {
     var meta = metaText(row, true);
     return '<li class="unit-row">' +
       '<div class="unit-head"><b>' + esc(row.title) + '</b>' +
@@ -950,8 +963,9 @@
           '">Review</a>' +
         '<a class="btn btn-sm" href="' + browseHref(row.setId, row.id, null) +
           '">Browse</a>' +
-        '<button type="button" class="btn btn-ghost btn-sm" data-archive-unit="' +
-          esc(row.id) + '" data-set="' + esc(row.setId) + '">Archive</button>' +
+        (archived ? '' : '<button type="button" class="btn btn-ghost btn-sm" ' +
+          'data-archive-unit="' + esc(row.id) + '" data-set="' + esc(row.setId) +
+          '">Archive</button>') +
       '</div></li>';
   }
 
@@ -985,7 +999,8 @@
       '</div>' +
       (multi
         ? '<div class="set-units"><h4>Units</h4><ul class="unit-list">' +
-          row.unitRows.map(unitRowHTML).join('') + '</ul></div>'
+          row.unitRows.map(function (unitRow) { return unitRowHTML(unitRow); }).join('') +
+          '</ul></div>'
         : '') +
       '</article>';
   }
@@ -1339,12 +1354,8 @@
       '</div>' +
       (row.units > 1
         ? '<div class="set-units"><h4>Units</h4><ul class="unit-list">' +
-          row.unitRows.map(function (unitRow) {
-            return '<li class="unit-row"><div class="unit-head"><b>' + esc(unitRow.title) +
-              '</b></div><div class="meta small">' + metaText(unitRow, true) +
-              (unitRow.due ? ' · ' + unitRow.due + ' due' : '') +
-              '</div></li>';
-          }).join('') + '</ul></div>'
+          row.unitRows.map(function (unitRow) { return unitRowHTML(unitRow, true); }).join('') +
+          '</ul></div>'
         : '') +
       '</article>';
   }
@@ -1511,8 +1522,8 @@
     appEl.innerHTML =
       '<div class="browse-view">' +
         '<div class="prac-head">' +
-          '<a class="btn btn-ghost btn-sm" href="' + (archived ? '#/archive">← Archive' : '#/">← Sets') +
-            '</a>' +
+          '<a class="btn btn-ghost btn-sm" href="' + homeOf(set.id).href + '">' +
+            homeOf(set.id).back + '</a>' +
           '<h1 class="head-title">' + esc(set.title) +
             ' <span class="muted small head-mode">· Browse</span></h1>' +
           '<span class="muted small">' + plural(all.length, 'question') +
@@ -1793,6 +1804,7 @@
   function renderEmptySession() {
     setPageTitle([session ? modeLabel(session.cfg.mode) : 'Practice', sessionTitle()]);
     var review = session && session.cfg.mode === 'review';
+    var home = homeOf(session ? session.cfg.setId : '');
     appEl.innerHTML = '<div class="card"><h2>' +
       (review ? 'Nothing is due for review' : 'Nothing to practice here') + '</h2>' +
       '<p class="muted">' + (review
@@ -1802,7 +1814,7 @@
         '<a class="btn btn-primary" href="' + practiceHref(
           session ? session.cfg.setId : '', session ? session.cfg.unitId : '', null) +
           '">Practice this again</a>' +
-        '<a class="btn" href="#/">Back to sets</a>' +
+        '<a class="btn" href="' + home.href + '">' + home.label + '</a>' +
       '</div></div>';
   }
 
@@ -1871,7 +1883,8 @@
     appEl.innerHTML =
       '<div class="practice-view" id="practice-view">' +
         '<div class="prac-head">' +
-          '<a class="btn btn-ghost btn-sm" href="#/">← Sets</a>' +
+          '<a class="btn btn-ghost btn-sm" href="' + homeOf(set.id).href + '">' +
+            homeOf(set.id).back + '</a>' +
           '<h1 class="head-title">' + esc(sessionTitle()) +
             ' <span class="muted small head-mode">· ' +
             esc(modeLabel(session.cfg.mode)) + '</span></h1>' +
@@ -1937,9 +1950,10 @@
   function endSessionEarly() {
     if (!session || session.index >= session.questions.length) return;
     if (!session.results.length) {
+      var home = homeOf(session.cfg.setId).href;
       session = null;
       clearStoredSession();
-      location.hash = '#/';
+      location.hash = home;
       return;
     }
     C.endSession(session);
@@ -1965,9 +1979,10 @@
     /* Results only ever point at questions still in the session, so an empty
      * session has nothing to summarise. */
     if (!session.questions.length) {
+      var home = homeOf(session.cfg.setId).href;
       session = null;
       clearStoredSession();
-      location.hash = '#/';
+      location.hash = home;
       return;
     }
     /* Mastery is now averaged without the question. The default length follows
@@ -2540,7 +2555,8 @@
           ' <kbd class="btn-kbd" aria-hidden="true">R</kbd></button>' : '') +
         '<button type="button" class="btn" id="again" aria-keyshortcuts="P">Practice again' +
           ' <kbd class="btn-kbd" aria-hidden="true">P</kbd></button>' +
-        '<a class="btn btn-ghost" href="#/">Back to sets</a>' +
+        '<a class="btn btn-ghost" href="' + homeOf(session.cfg.setId).href + '">' +
+          homeOf(session.cfg.setId).label + '</a>' +
       '</div>' +
       (deltas ? '<div class="row" style="margin-top:.7rem">' +
         '<span class="muted small">Mastery:</span>' + deltas + '</div>' : '') +
