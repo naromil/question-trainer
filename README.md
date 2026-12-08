@@ -212,6 +212,9 @@ install.sh              installs the desktop entry for the current user
 icon.svg                application icon the desktop entry points at
 tools/test_core.js      node --test suite for core.js and the sample data
 tools/test_server.py    stdlib unittest suite for serve.py
+tools/fixture-bank/     small tracked bank the tests use when questions/ is empty
+tools/acceptance.py     acceptance gate over the real questions/ bank (hash-locked)
+AGENTS.md               notes for coding agents working in this repository
 LICENSE                 MIT licence
 ```
 
