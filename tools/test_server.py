@@ -106,7 +106,9 @@ class ServeProcess:
 
     URL_RE = re.compile(r"Question Trainer: (http://\S+)")
 
-    def __init__(self, progress_path: Path, idle_timeout: float | None = None) -> None:
+    def __init__(
+        self, progress_path: Path, idle_timeout: float | None = None, bank: Path | None = None
+    ) -> None:
         command = [
             sys.executable,
             str(SERVE),
@@ -114,6 +116,8 @@ class ServeProcess:
             "--no-open",
             "--progress", str(progress_path),
         ]
+        if bank is not None:
+            command += ["--bank", str(bank)]
         if idle_timeout is not None:
             command += ["--idle-timeout", f"{idle_timeout:g}"]
         self.proc = subprocess.Popen(
@@ -212,9 +216,12 @@ class TestServer(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
 
     def start_server(
-        self, progress: Path | None = None, idle_timeout: float | None = None
+        self,
+        progress: Path | None = None,
+        idle_timeout: float | None = None,
+        bank: Path | None = None,
     ) -> ServeProcess:
-        server = ServeProcess(progress or self.tmp / "progress.json", idle_timeout)
+        server = ServeProcess(progress or self.tmp / "progress.json", idle_timeout, bank)
         self.addCleanup(server.stop)
         return server
 
@@ -520,6 +527,70 @@ class TestServer(unittest.TestCase):
         self.assertIsNone(server.proc.poll(), "stopped while requests kept arriving")
         # Once the requests stop, the same watchdog shuts it down.
         self.assertEqual(0, self.wait_for_exit(server, 10), server.output())
+
+    # -- inbox responses -------------------------------------------------
+    def inbox_bank(self) -> Path:
+        bank = self.tmp / "bank"
+        (bank / "inbox").mkdir(parents=True)
+        (bank / "quiz").mkdir()
+        (bank / "index.json").write_text(
+            json.dumps({"sets": ["quiz"], "inbox": ["inbox"]}), encoding="utf-8"
+        )
+        return bank
+
+    def post_response(self, server: ServeProcess, folder: str, payload: object) -> tuple[int, Any]:
+        body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+        status, _, raw = http_request(
+            "POST", server.base + "/api/responses?set=" + urllib.parse.quote(folder), body
+        )
+        return status, raw
+
+    def test_response_is_recorded_and_cleared(self) -> None:
+        bank = self.inbox_bank()
+        server = self.start_server(bank=bank)
+        answer = {"choices": [1, 0, 1], "labels": ["a", "b"], "text": "", "note": "n",
+                  "type": "multiple", "question": "Q?", "extra": "dropped"}
+        status, _ = self.post_response(server, "inbox", {"id": "q1", "response": answer})
+        self.assertEqual(200, status)
+        status, _ = self.post_response(server, "inbox", {"id": "q2", "response": answer})
+        self.assertEqual(200, status)
+        stored = json.loads((bank / "inbox" / "responses.json").read_text(encoding="utf-8"))
+        self.assertEqual([0, 1], stored["responses"]["q1"]["choices"])
+        self.assertEqual("n", stored["responses"]["q1"]["note"])
+        self.assertNotIn("extra", stored["responses"]["q1"])
+        self.assertIn("at", stored["responses"]["q1"])
+        status, _ = self.post_response(server, "inbox", {"id": "q1", "response": None})
+        self.assertEqual(200, status)
+        stored = json.loads((bank / "inbox" / "responses.json").read_text(encoding="utf-8"))
+        self.assertEqual(["q2"], list(stored["responses"]))
+
+    def test_responses_only_go_to_listed_inbox_folders(self) -> None:
+        bank = self.inbox_bank()
+        server = self.start_server(bank=bank)
+        good = {"id": "q1", "response": {"choices": [], "labels": [], "text": "t", "note": ""}}
+        for folder in ("quiz", "../inbox", "missing", ""):
+            status, _ = self.post_response(server, folder, good)
+            self.assertEqual(404, status, folder)
+        self.assertFalse((bank / "quiz" / "responses.json").exists())
+
+    def test_bad_response_bodies_are_rejected(self) -> None:
+        bank = self.inbox_bank()
+        server = self.start_server(bank=bank)
+        for body in (b"not json", {"response": {}}, {"id": "q", "response": {"choices": ["x"]}},
+                     {"id": "q", "response": {"note": 3}}, {"id": "q", "response": []}):
+            status, _ = self.post_response(server, "inbox", body)
+            self.assertEqual(400, status, body)
+        self.assertFalse((bank / "inbox" / "responses.json").exists())
+
+    def test_hand_broken_responses_file_is_not_overwritten(self) -> None:
+        bank = self.inbox_bank()
+        (bank / "inbox" / "responses.json").write_text("{broken", encoding="utf-8")
+        server = self.start_server(bank=bank)
+        status, _ = self.post_response(
+            server, "inbox", {"id": "q", "response": {"text": "t"}}
+        )
+        self.assertEqual(409, status)
+        self.assertEqual("{broken", (bank / "inbox" / "responses.json").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -198,6 +198,23 @@ skipped; the rest of the set still loads. The complete field reference, validati
 rules and an "add a set" recipe are in [questions/README.md](questions/README.md);
 the in-app **Format** screen shows a compact version.
 
+### Inbox sets and the overview
+
+Folders listed under `"inbox"` in `questions/index.json` are **inbox sets**:
+questions someone else asks you, with no right answer. A question can ask you to
+pick one choice, pick several, write an answer, or just read a notice; a
+recommended choice is tagged, and every question has a note field. Every answer
+counts as right and gets the same pulse, sparks and chime as a correct quiz answer.
+With `./qt` running, answers are written straight to
+`questions/<folder>/responses.json`, so whoever wrote the questions (a person, a
+script, an assistant) can read them back from disk.
+
+The top of the Sets page is an **overview**: the sections of the optional
+`questions/overview.json` (a day plan, notes, anything worth knowing) and every
+inbox question still waiting, each linking straight to it. **Settings → Show the
+overview** turns it off. The formats are in
+[questions/README.md](questions/README.md).
+
 ## Layout
 
 ```

@@ -1085,3 +1085,75 @@ a.search-hit { text-decoration: none; }
   .q-delete { padding: .4rem .6rem; }
   .theme-toggle { width: 2.25rem; height: 2.25rem; }
 }
+
+/* ------------------------------------------------------------ overview */
+/* The top of the Sets page: what overview.json says and the inbox questions
+   waiting for an answer. Sections rise in one after another, like the
+   choices of a new question. */
+.overview { margin-bottom: 1rem; }
+.ov-head { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; margin-bottom: .7rem; }
+.ov-title { margin: 0; font-size: 1.35rem; letter-spacing: -.01em; }
+.ov-grid { display: grid; gap: 1rem 1.6rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.ov-section {
+  min-width: 0; padding-left: .85rem; border-left: 3px solid var(--line-2);
+  animation: rise-in .42s calc(var(--i, 0) * 60ms) both;
+}
+.ov-section.ov-inbox { border-left-color: var(--purple); }
+.ov-section .section-label { margin-top: 0; }
+.ov-count { margin-left: .35rem; font-weight: 600; color: var(--purple); text-transform: none; letter-spacing: 0; }
+.ov-items, .ov-asks { margin: 0 0 .6rem; padding: 0; }
+.ov-items { list-style: none; }
+.ov-items li { display: flex; gap: .55rem; align-items: baseline; margin-bottom: .35rem; }
+.ov-mark {
+  flex: none; width: .62rem; height: .62rem; border: 2px solid var(--ink-3);
+  border-radius: 3px; transform: translateY(.05rem);
+}
+.ov-items li.done .ov-mark { background: var(--green); border-color: var(--green); }
+.ov-items li.done .ov-text { color: var(--ink-3); text-decoration: line-through; text-decoration-thickness: 1px; }
+.ov-note { display: block; color: var(--ink-3); font-size: .86rem; }
+.ov-asks { padding-left: 1.2rem; }
+.ov-asks li { margin-bottom: .3rem; }
+.ov-asks a { color: var(--ink); text-decoration-color: var(--line-2); }
+.ov-asks a:hover { text-decoration-color: var(--purple); }
+
+/* Light markdown in inbox passages, explanations and the overview. */
+.md > :first-child { margin-top: 0; }
+.md .md-h { margin: .9em 0 .35em; font-size: 1rem; }
+.md h3.md-h { font-size: 1.08rem; }
+.md ul, .md ol { margin: 0 0 .85em; padding-left: 1.25rem; }
+.md li { margin-bottom: .25em; }
+.md blockquote { margin: 0 0 .85em; padding: .1rem 0 .1rem .8rem; border-left: 3px solid var(--line-2); color: var(--ink-2); }
+.md pre {
+  margin: 0 0 .85em; padding: .7rem .85rem; overflow-x: auto; background: var(--card-2);
+  border-radius: var(--radius-sm); font-family: var(--mono); font-size: .82rem;
+}
+.md code { font-family: var(--mono); font-size: .88em; }
+
+/* ------------------------------------------------------------ inbox */
+.inbox-list { margin-top: 1rem; }
+.inbox-card { display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap; border-left: 3px solid var(--purple); }
+.inbox-card h3 { margin: 0 0 .2rem; }
+.inbox-card p { margin: 0 0 .2rem; }
+.inbox-view .dots a.dot { display: block; }
+.inbox-view .dot.here { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--purple); }
+.type-tag { color: var(--purple); border-color: transparent; background: var(--card-2); }
+.rec-tag {
+  display: inline-block; margin-left: .4rem; padding: 0 .45rem; border: 1px solid var(--purple);
+  border-radius: 999px; color: var(--purple); font-size: .72rem; font-weight: 650;
+  letter-spacing: .02em; vertical-align: .1em; text-transform: uppercase;
+}
+.choices.multi .letter { border-radius: 6px; }
+.inbox-field { display: block; margin: 0 0 .8rem; }
+.inbox-field textarea, .inbox-field input {
+  width: 100%; box-sizing: border-box; padding: .65rem .8rem; border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm); background: var(--card); color: var(--ink);
+  font: inherit; font-size: 1rem; line-height: 1.5;
+}
+.inbox-field textarea { min-height: 7.5rem; resize: vertical; }
+.inbox-note input { font-size: .95rem; }
+.inbox-field textarea:focus, .inbox-field input:focus { border-color: var(--purple); }
+.inbox-field [readonly] { background: var(--card-2); color: var(--ink-2); }
+.inbox-done { animation: rise-in .42s both; }
+.inbox-summary { padding-left: 1.3rem; }
+.inbox-summary li { margin-bottom: .55rem; }
+.inbox-answer { display: block; color: var(--ink-2); font-size: .92rem; }

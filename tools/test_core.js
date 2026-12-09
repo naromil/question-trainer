@@ -122,7 +122,8 @@ test('emptyState: session defaults are 10 and practice-all on', () => {
     length: 10,
     practiceAll: true,
     theme: 'auto',
-    sound: true
+    sound: true,
+    overview: true
   });
 });
 
@@ -1563,7 +1564,7 @@ test('mergeStates: local settings and archives win, inputs stay untouched', () =
   const server = C.emptyState(NOW);
   const local = C.emptyState(NOW);
 
-  local.settings = { length: 20, practiceAll: false, theme: 'dark', sound: false };
+  local.settings = { length: 20, practiceAll: false, theme: 'dark', sound: false, overview: false };
   server.local['local-set'] = Object.assign(C.cloneSet(set), { id: 'local-set' });
   local.local['local-set'] = Object.assign(C.cloneSet(set), { id: 'local-set', title: 'Local Wins' });
   server.archived[set.id] = Object.assign(C.cloneSet(set), { archivedAt: NOW, title: 'Server Copy' });
@@ -2153,7 +2154,7 @@ test('mergeImported: an import merges into the current progress, which keeps its
   const imported = C.emptyState(NOW);
   const [q1, q2] = C.questionsOf(set);
 
-  current.settings = { length: 20, practiceAll: false, theme: 'dark', sound: false };
+  current.settings = { length: 20, practiceAll: false, theme: 'dark', sound: false, overview: false };
   imported.settings = { length: 5, practiceAll: true, theme: 'light', sound: true };
   C.applyAnswer(current, set.id, q1, q1.answer, NOW);
   C.applyAnswer(imported, set.id, q1, (q1.answer + 1) % q1.choices.length, NOW + DAY);
@@ -2321,4 +2322,109 @@ test('searchQuestions: one search across sets, deleted questions left out', () =
   C.deleteQuestion(state, 'set-b', 'b1', NOW);
   assert.deepEqual(C.searchQuestions(state, sets, 'paris').matches.map((m) => m.question.id),
     ['a1'], 'a deleted question is not found');
+});
+
+/* ------------------------------------------------------------ inbox sets */
+function inboxSet(questions) {
+  return C.buildInboxSet({ id: 'inbox', title: 'Inbox', description: '', units: ['u.json'] },
+    [{ file: 'inbox/u.json', raw: { id: 'u', title: 'U', questions: questions } }]).set;
+}
+
+test('inboxFolders: only bare, unique folder names under "inbox"', () => {
+  assert.deepEqual(C.inboxFolders({ sets: ['a'], inbox: ['in', '../x', 'in', ' two '] }), ['in', 'two']);
+  assert.deepEqual(C.inboxFolders({ sets: ['a'] }), []);
+  assert.deepEqual(C.inboxFolders(null), []);
+});
+
+test('normalizeInboxQuestion: types default from choices, recommended and figures', () => {
+  const single = C.normalizeInboxQuestion({ id: 'a', question: 'Go?', choices: ['yes', 'no'], recommended: 0 }, 0);
+  assert.equal(single.type, 'single');
+  assert.deepEqual(single.recommended, [0]);
+  assert.equal(single.note, true);
+  const text = C.normalizeInboxQuestion({ id: 'b', question: 'Name?', note: false, image: 'x.png', images: ['y.png', { src: 'z.png', alt: 'Z' }] }, 1);
+  assert.equal(text.type, 'text');
+  assert.equal(text.note, false);
+  assert.deepEqual(text.figures.map((f) => f.src), ['x.png', 'y.png', 'z.png']);
+  assert.throws(() => C.normalizeInboxQuestion({ id: 'c', question: 'Q', type: 'multiple', choices: ['one'] }, 2), /two "choices"/);
+  assert.throws(() => C.normalizeInboxQuestion({ id: 'd', question: 'Q', choices: ['a', 'b'], recommended: [0, 1] }, 3), /one choice at most/);
+  assert.throws(() => C.normalizeInboxQuestion({ id: 'e', question: 'Q', type: 'info', choices: ['a', 'b'] }, 4), /takes no "choices"/);
+  assert.throws(() => C.normalizeInboxQuestion({ id: 'f', question: 'Q', type: 'poll' }, 5), /"type"/);
+});
+
+test('inbox questions need no answer, and the set is marked as an inbox', () => {
+  const set = inboxSet([{ id: 'a', question: 'Go?', choices: ['yes', 'no'] }, { id: 'b', question: 'Why?' }]);
+  assert.equal(set.inbox, true);
+  assert.equal(C.questionsOf(set).length, 2);
+});
+
+test('responseReady and normalizeResponse follow the question type', () => {
+  const [single, multi, text, info] = C.questionsOf(inboxSet([
+    { id: 's', question: 'S', choices: ['a', 'b'] },
+    { id: 'm', question: 'M', type: 'multiple', choices: ['a', 'b', 'c'] },
+    { id: 't', question: 'T' },
+    { id: 'i', question: 'I', type: 'info', note: false }
+  ]));
+  assert.equal(C.responseReady(single, { choices: [] }), false);
+  assert.equal(C.responseReady(single, { choices: [1] }), true);
+  assert.equal(C.responseReady(multi, { choices: [0, 2] }), true);
+  assert.equal(C.responseReady(text, { text: '   ' }), false);
+  assert.equal(C.responseReady(text, { text: 'because' }), true);
+  assert.equal(C.responseReady(info, {}), true);
+  const m = C.normalizeResponse(multi, { choices: [2, 0, 2, 9, -1, 'x'], text: 'ignored', note: ' n ' });
+  assert.deepEqual(m.choices, [0, 2]);
+  assert.deepEqual(m.labels, ['a', 'c']);
+  assert.equal(m.text, '');
+  assert.equal(m.note, 'n');
+  assert.deepEqual(C.normalizeResponse(single, { choices: [1, 0] }).choices, [0]);
+  assert.equal(C.normalizeResponse(info, { note: 'hidden' }).note, '');
+  assert.equal(C.normalizeResponse(single, null), null);
+});
+
+test('responsesFor, inboxStats, inboxStart and nextWaiting', () => {
+  const set = inboxSet([
+    { id: 'a', question: 'A' }, { id: 'b', question: 'B' }, { id: 'c', question: 'C' }
+  ]);
+  const responses = C.responsesFor(set, { responses: { b: { text: 'yes' }, gone: { text: 'x' } } });
+  assert.deepEqual(Object.keys(responses), ['b']);
+  const stats = C.inboxStats(set, responses);
+  assert.equal(stats.waiting, 2);
+  assert.equal(stats.answered, 1);
+  assert.deepEqual(stats.waitingQuestions.map((q) => q.id), ['a', 'c']);
+  assert.equal(C.inboxStart(set, responses, ''), 0);
+  assert.equal(C.inboxStart(set, responses, 'b'), 1);
+  assert.equal(C.nextWaiting(set, responses, 0), 2);
+  assert.equal(C.nextWaiting(set, responses, 2), 0);
+  const all = C.responsesFor(set, { responses: { a: {}, b: {}, c: {} } });
+  assert.equal(C.nextWaiting(set, all, 0), -1);
+  assert.equal(C.inboxStart(set, all, ''), 0);
+  assert.deepEqual(C.responsesFor(set, 'broken'), {});
+});
+
+test('normalizeOverview: sections with text and items, empty ones dropped', () => {
+  const overview = C.normalizeOverview({
+    title: ' Today ', sections: [
+      { title: 'Plan', items: ['one', { text: 'two', done: true, note: 'n' }, { text: '' }] },
+      { title: '', text: '', items: [] }
+    ]
+  });
+  assert.equal(overview.title, 'Today');
+  assert.equal(overview.sections.length, 1);
+  assert.deepEqual(overview.sections[0].items, [
+    { text: 'one', done: false, note: '' }, { text: 'two', done: true, note: 'n' }
+  ]);
+  assert.throws(() => C.normalizeOverview([]), /object/);
+  assert.throws(() => C.normalizeOverview({ sections: {} }), /array/);
+  assert.throws(() => C.normalizeOverview({ sections: [{ items: [3] }] }), /string or an object/);
+});
+
+test('inlineMarks: bold, italic, code and safe links only', () => {
+  const runs = C.inlineMarks('**b** *i* `c` [ok](https://x.org) [bad](javascript:alert(1))');
+  assert.deepEqual(runs.filter((r) => r.kind !== 'text').map((r) => r.kind), ['b', 'i', 'code', 'a']);
+  assert.equal(runs.find((r) => r.kind === 'a').href, 'https://x.org');
+  assert.ok(runs.some((r) => r.kind === 'text' && r.text.indexOf('javascript:') >= 0));
+});
+
+test('sanitizeState: the overview switch defaults on and keeps an explicit off', () => {
+  assert.equal(C.sanitizeState({ app: C.STATE_APP, v: 1, settings: {} }, NOW).settings.overview, true);
+  assert.equal(C.sanitizeState({ app: C.STATE_APP, v: 1, settings: { overview: false } }, NOW).settings.overview, false);
 });
