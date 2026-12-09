@@ -2015,10 +2015,34 @@
     }, 0);
   }
 
-  /* What the global due counters show: archived sets keep their schedules, but
-   * they are not actionable until restored. */
+  /* Due questions in the active sets alone. */
   function activeDueCount(state, sourceSets, now) {
     return dueCount(state, activeSets(state, sourceSets), now);
+  }
+
+  /* Every set a session can open: the active sets, then the archived whole
+   * sets, which keep Practice and Review in the Archive. Archived single units
+   * stay out: the Archive offers them Restore only. */
+  function reviewableSets(state, sourceSets) {
+    var out = activeSets(state, sourceSets);
+    Object.keys(state.archived || {}).forEach(function (id) {
+      var kept = withoutDeleted(state, state.archived[id]);
+      if (kept) out.push(kept);
+    });
+    return out;
+  }
+
+  /* What the global due counters show: every question due in a set you can
+   * review (reviewableSets), and how many of those are in archived sets, so a
+   * counter can say where they are. */
+  function dueCounts(state, sourceSets, now) {
+    var active = activeDueCount(state, sourceSets, now);
+    var archived = 0;
+    Object.keys(state.archived || {}).forEach(function (id) {
+      var kept = withoutDeleted(state, state.archived[id]);
+      if (kept) archived += dueCount(state, [kept], now);
+    });
+    return { total: active + archived, archived: archived };
   }
 
   /* ------------------------------------------------------------------ *
@@ -2176,6 +2200,8 @@
     findBrowseSet: findBrowseSet,
     dueCount: dueCount,
     activeDueCount: activeDueCount,
+    reviewableSets: reviewableSets,
+    dueCounts: dueCounts,
     parseProgressImport: parseProgressImport,
     mergeImported: mergeImported,
     progressSummary: progressSummary,

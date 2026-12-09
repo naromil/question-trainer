@@ -261,6 +261,7 @@ kbd {
 }
 .stat b { display: block; font-size: 1.3rem; line-height: 1.2; }
 .stat span { font-size: .76rem; color: var(--ink-3); }
+.stat .due-where { display: block; }
 
 /* ---------------------------------------------------------------- home */
 .hero { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }

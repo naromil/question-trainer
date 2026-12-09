@@ -1185,6 +1185,38 @@ test('activeDueCount: archived sets keep their schedules but leave the counter',
     'but it no longer contributes to the due counter');
 });
 
+test('dueCounts: archived whole sets count, and their share is named; archived units do not', () => {
+  const [set] = load(rawSet({
+    id: 'solo', title: 'Solo',
+    questions: [question({ id: 'q1' }), question({ id: 'q2' })]
+  }));
+  const multi = loadSet(
+    rawSet({ id: 'u1', title: 'Unit One', questions: [question({ id: 'm1' })] }),
+    rawSet({ id: 'u2', title: 'Unit Two', questions: [question({ id: 'm2' })] })
+  );
+  const state = C.emptyState(NOW);
+  C.applyAnswer(state, set.id, set.questions[0], 0, NOW); // due now
+  C.applyAnswer(state, multi.id, multi.units[0].questions[0], 0, NOW); // due now
+  C.applyAnswer(state, multi.id, multi.units[1].questions[0], 0, NOW); // due now
+  const sources = [set, multi];
+  assert.deepEqual(C.dueCounts(state, sources, NOW), { total: 3, archived: 0 });
+
+  C.archiveSet(state, set, NOW + 1);
+  assert.deepEqual(C.dueCounts(state, sources, NOW + 2), { total: 3, archived: 1 },
+    'an archived set keeps Review in the Archive, so its due question still counts');
+  assert.equal(C.activeDueCount(state, sources, NOW + 2), 2);
+
+  C.archiveUnit(state, multi, multi.units[0], NOW + 3);
+  assert.deepEqual(C.dueCounts(state, sources, NOW + 4), { total: 2, archived: 1 },
+    'an archived single unit offers only Restore, so it leaves the counter');
+  assert.deepEqual(C.reviewableSets(state, sources).map((item) => item.id),
+    [multi.id, set.id]);
+
+  C.deleteQuestion(state, set.id, 'q1', NOW + 5);
+  assert.deepEqual(C.dueCounts(state, sources, NOW + 6), { total: 1, archived: 0 },
+    'a deleted question in an archived set is not due');
+});
+
 test('activity reports the requested window, ending today', () => {
   const state = C.emptyState(NOW);
   state.days[C.dayKey(NOW)] = { a: 3, c: 2 };

@@ -764,8 +764,19 @@
   /* ------------------------------------------------------------ chrome */
   /* Archived sets keep their review dates, but only active sets drive the
    * global due counters; the Archive page still shows each set's own due. */
-  function activeDue(now) {
-    return C.activeDueCount(state, SOURCE_SETS, now || Date.now());
+  /* { total, archived }: due questions in every set you can review, and how
+   * many of them are in archived sets (they keep Review in the Archive). */
+  function dueNow(now) {
+    return C.dueCounts(state, SOURCE_SETS, now || Date.now());
+  }
+
+  /* A line under a due figure saying how much of it is in the Archive
+   * ("12 in the Archive", "all in the Archive"), or nothing. */
+  function archivedDueNote(due) {
+    return due.archived
+      ? '<span class="due-where">' + (due.archived === due.total ? 'all' : due.archived) +
+        ' in the Archive</span>'
+      : '';
   }
 
   function renderPills() {
@@ -776,7 +787,7 @@
       return;
     }
     var stats = C.overallStats(state, sets);
-    var due = activeDue();
+    var due = dueNow();
     pillsEl.innerHTML =
       '<span class="pill" title="Questions answered at least once">' +
         stats.seen + '/' + stats.bankSize + ' seen</span>' +
@@ -784,8 +795,9 @@
         stats.accuracy + '% right</span>' +
       (stats.streak ? '<span class="pill" title="Consecutive days with practice">' +
         plural(stats.streak, 'day') + ' streak</span>' : '') +
-      (due ? '<span class="pill" title="Due for spaced review in active sets">↻ ' +
-        due + ' due</span>' : '');
+      (due.total ? '<span class="pill" title="Due for spaced review' +
+        (due.archived ? ', ' + due.archived + ' of them in archived sets' : '') + '">↻ ' +
+        due.total + ' due</span>' : '');
   }
 
   function setActiveNav(route) {
@@ -1126,7 +1138,7 @@
     var now = Date.now();
     var allRows = C.allSetStats(state, all, now);
     var stats = C.statsFromRows(state, allRows, now);
-    var due = activeDue();
+    var due = dueNow(now);
     var rows = active.map(function (set) { return C.setStats(state, set, now); });
 
     var html = '<div class="hero">' +
@@ -1141,7 +1153,8 @@
           stats.bankSize + '</span></b><span>questions seen</span></div>' +
         '<div class="stat"><b>' + stats.accuracy + '%</b><span>first-try correct</span></div>' +
         '<div class="stat"><b>' + stats.mastered + '</b><span>sets mastered</span></div>' +
-        '<div class="stat"><b>' + due + '</b><span>due for review</span></div>' +
+        '<div class="stat"><b>' + due.total + '</b><span>due for review' +
+          archivedDueNote(due) + '</span></div>' +
       '</div></div></div>';
 
     if (rows.length) {
@@ -1174,7 +1187,9 @@
       html += '<div class="card home-empty"><h2>' +
         (archived.length ? 'All sets are archived' : 'No question sets loaded') + '</h2>' +
         '<p class="muted">' + (archived.length
-          ? 'Restore a set from the Archive to practice it again.'
+          ? 'Practice and review them in the Archive' + (due.archived
+            ? ': ' + plural(due.archived, 'question') + ' due there now'
+            : '') + ', or restore a set to put it back here.'
           : 'Add your sets to <code>questions/index.json</code>, then reload the page. ' +
             'The format is on the <a href="#/format">format page</a>.') + '</p>' +
         (archived.length ? '<p><a class="btn btn-primary" href="#/archive">Open Archive</a></p>' : '') +
@@ -2705,9 +2720,15 @@
     '<p class="sr-only">Last 14 days: ' + plural(fortnight, 'answer') + '; busiest day ' +
       busiest.date + ' with ' + plural(busiest.a, 'answer') + '.</p>';
 
-    /* Review load for the coming week, over active sets only: archived ones
-     * keep their schedules but cannot be reviewed until restored. */
-    var forecast = C.reviewForecast(state, C.activeSets(state, SOURCE_SETS), now, 7);
+    /* Review load for the coming week, over every set you can review: archived
+     * whole sets keep Review in the Archive, so their schedules count too. */
+    var reviewable = C.reviewableSets(state, SOURCE_SETS);
+    var forecast = C.reviewForecast(state, reviewable, now, 7);
+    var archivedReviewable = reviewable.filter(function (set) {
+      return !!(state.archived || {})[set.id];
+    });
+    var forecastArchived = C.reviewForecast(state, archivedReviewable, now, 7)
+      .reduce(function (n, day) { return n + day.n; }, 0);
     var forecastPeak = forecast.reduce(function (n, day) { return Math.max(n, day.n); }, 0);
     var forecastTotal = forecast.reduce(function (n, day) { return n + day.n; }, 0);
     var forecastHTML = '<ol class="forecast">' + forecast.map(function (day, i) {
@@ -2722,7 +2743,10 @@
           '<span class="sr-only">: ' + plural(day.n, 'question') + ' due</span></span></li>';
     }).join('') + '</ol>' +
     '<p class="small muted">' + plural(forecastTotal, 'review') +
-      ' in the next 7 days. Today includes everything already due.</p>';
+      ' in the next 7 days' + (forecastArchived
+        ? ' (' + (forecastArchived === forecastTotal ? 'all' : forecastArchived) +
+          ' in the Archive)'
+        : '') + '. Today includes everything already due.</p>';
 
     var table = rows.length ? rows.map(function (row) {
       return '<tr><td>' + esc(row.title) +
@@ -2779,7 +2803,8 @@
           '</b><span>questions seen</span></div>' +
         '<div class="stat"><b>' + stats.mastered + '</b><span>sets mastered</span></div>' +
         '<div class="stat"><b>' + stats.streak + '</b><span>day streak</span></div>' +
-        '<div class="stat"><b>' + due + '</b><span>due now</span></div>' +
+        '<div class="stat"><b>' + due.total + '</b><span>due now' +
+          archivedDueNote(due) + '</span></div>' +
       '</div></div>' +
       '<div class="card"><h2>Last 14 days</h2>' + activity + '</div>' +
       '<div class="card"><h2>Next 7 days</h2>' + forecastHTML + '</div>' +
