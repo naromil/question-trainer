@@ -48,7 +48,8 @@ its questions follow different rules:
   lists, `>` quotes, fenced code blocks, `**bold**`, `*italic*`, `` `code` `` and
   `[label](https://…)` links. `explanation` is shown after the answer is sent.
 * Besides `image`, `imageAlt` and `imageCaption`, `images` takes a list of paths or
-  `{ "src", "alt", "caption" }` objects, shown in order.
+  `{ "src", "alt", "caption" }` objects, shown in order. Paths are relative to `inbox/`
+  (for example `images/plan.png` for `inbox/images/plan.png`).
 
 ```json
 {

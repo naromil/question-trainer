@@ -29,6 +29,7 @@
   var SESSION_KEY = 'questiontrainer.session.v1';
   var BANK_URL = '../questions/index.json';
   var INBOX_URL = '../inbox/';
+  var INBOX_IMAGE_BASE = new URL(INBOX_URL, location.href).href;
   /* Bare image paths are relative to the questions/ directory, not to the
    * page or to the set file, so an archived copy resolves the same way. */
   var IMAGE_BASE = new URL('.', new URL(BANK_URL, location.href)).href;
@@ -3987,7 +3988,7 @@
 
   function inboxFiguresHTML(question) {
     return question.figures.map(function (figure) {
-      var src = C.resolveImage(figure.src, IMAGE_BASE);
+      var src = C.resolveImage(figure.src, INBOX_IMAGE_BASE);
       if (!src) return '';
       return '<figure class="q-figure">' +
         '<img class="q-figure-img" src="' + esc(src) + '" alt="' + esc(figure.alt) +
