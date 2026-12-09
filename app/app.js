@@ -2748,9 +2748,11 @@
       return { id: setId, title: groupRows[0].set.title, n: groupRows.length };
     });
     var troubleButtons = troubleSets.map(function (entry) {
-      var label = entry.n === 1
+      /* Several sets can have trouble spots, so each button names its set. */
+      var label = (entry.n === 1
         ? 'Practice this question'
-        : 'Practice these ' + entry.n;
+        : 'Practice these ' + entry.n) +
+        ' <span class="muted">· ' + esc(entry.title) + '</span>';
       var aria = entry.n === 1
         ? 'Practice this trouble question from ' + esc(entry.title)
         : 'Practice these ' + entry.n + ' trouble questions from ' + esc(entry.title);
