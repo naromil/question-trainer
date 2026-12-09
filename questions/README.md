@@ -211,108 +211,11 @@ To remove a set from the list, remove its folder name from `index.json`; the
 folder can stay on disk. Deleting the folder without editing the index produces a
 banner error, and the rest of the bank still loads.
 
-## Inbox sets: questions asked of you
+## The inbox lives elsewhere
 
-A set folder listed under `"inbox"` instead of `"sets"` is an **inbox set**: its
-questions are asked, not tested. Someone else writes them (a teacher, a script, an
-assistant), you answer them, and your answers are written to a file they can read.
-
-```json
-{
-  "sets": ["everyday-science", "world-geography"],
-  "inbox": ["inbox"]
-}
-```
-
-The folder has the same layout as a quiz set (an `index.json` naming unit files),
-but its questions follow different rules:
-
-* There is **no right answer**: no `answer` field, and every answer counts as
-  right. Inbox sets have no mastery, review, archive or search.
-* `type` picks the kind of question: `"single"` (pick one choice), `"multiple"`
-  (pick any number), `"text"` (write an answer) or `"info"` (nothing to pick; it is
-  marked as read). Without a `type`, a question with `choices` is `"single"` and
-  one without is `"text"`.
-* `recommended` marks the suggested choice: an index, or a list of indexes for
-  `"multiple"`. The choice shows a *Recommended* tag.
-* Every question has a note field for a free remark; `"note": false` hides it.
-  `placeholder` sets the hint text of the answer box (or the note).
-* `passage` and `explanation` take a little markdown: `#` headings, `-` or `1.`
-  lists, `>` quotes, fenced code blocks, `**bold**`, `*italic*`, `` `code` `` and
-  `[label](https://…)` links. `explanation` is shown after the answer is sent.
-* Besides `image`, `imageAlt` and `imageCaption`, `images` takes a list of paths or
-  `{ "src", "alt", "caption" }` objects, shown in order.
-
-```json
-{
-  "id": "today",
-  "title": "Today",
-  "questions": [
-    {
-      "id": "branch-merge",
-      "passage": "The **search** feature is finished on a branch.",
-      "question": "Merge it?",
-      "choices": ["Yes", "No", "Later"],
-      "recommended": 0
-    },
-    { "id": "name", "question": "What should the new set be called?" },
-    { "id": "notice", "type": "info", "question": "The server moved to port 9000." }
-  ]
-}
-```
-
-### Where the answers go
-
-When the app is served by `./qt`, each answer is written to
-`questions/<folder>/responses.json` as soon as it is sent:
-
-```json
-{
-  "responses": {
-    "branch-merge": {
-      "type": "single",
-      "question": "Merge it?",
-      "choices": [0],
-      "labels": ["Yes"],
-      "text": "",
-      "note": "after the tests pass",
-      "at": "2026-12-09T08:10:00+00:00"
-    }
-  },
-  "updated": "2026-12-09T08:10:00+00:00"
-}
-```
-
-`choices` are 0-based indexes, `labels` the matching choice text, `text` the written
-answer and `note` the remark; the question text is copied in so the file reads on
-its own. Answering again replaces the entry. Whoever reads the answers may delete
-entries (or the whole file) and remove the questions they have dealt with; a
-question that is still in a unit file but has no entry is shown as waiting again.
-The server only writes `responses.json` inside folders listed under `"inbox"`, and
-never over a `responses.json` that is not valid JSON. Without the server (a plain
-static server), answers are kept in the browser instead.
-
-## The overview
-
-`questions/overview.json` is optional. When it exists, the top of the Sets page
-shows it, followed by every inbox question still waiting for an answer:
-
-```json
-{
-  "title": "Wednesday, 9 December",
-  "updated": "08:10",
-  "sections": [
-    { "title": "Today", "items": ["Lab report due", { "text": "Read chapter 4", "done": true, "note": "pages 80–95" }] },
-    { "title": "Worth knowing", "text": "The quiz moved to **Friday**." }
-  ]
-}
-```
-
-Every field is optional. A section has a `title`, a markdown `text` and `items`;
-an item is a string or `{ "text", "done", "note" }`, and a done item is struck
-through. Without a `title` the overview is headed with today's date. **Settings →
-Show the overview** turns the whole overview off; inbox sets are then listed as
-cards above the question sets instead.
+Questions asked *of* you, with no right answer, and the daily overview are not
+part of the bank. They live in `inbox/` at the top of the repository; see
+[inbox/README.md](../inbox/README.md).
 
 ## Archived sets, archived units and local copies
 

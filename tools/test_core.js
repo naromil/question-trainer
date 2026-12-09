@@ -2330,12 +2330,6 @@ function inboxSet(questions) {
     [{ file: 'inbox/u.json', raw: { id: 'u', title: 'U', questions: questions } }]).set;
 }
 
-test('inboxFolders: only bare, unique folder names under "inbox"', () => {
-  assert.deepEqual(C.inboxFolders({ sets: ['a'], inbox: ['in', '../x', 'in', ' two '] }), ['in', 'two']);
-  assert.deepEqual(C.inboxFolders({ sets: ['a'] }), []);
-  assert.deepEqual(C.inboxFolders(null), []);
-});
-
 test('normalizeInboxQuestion: types default from choices, recommended and figures', () => {
   const single = C.normalizeInboxQuestion({ id: 'a', question: 'Go?', choices: ['yes', 'no'], recommended: 0 }, 0);
   assert.equal(single.type, 'single');

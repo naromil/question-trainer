@@ -1098,10 +1098,9 @@ a.search-hit { text-decoration: none; }
   min-width: 0; padding-left: .85rem; border-left: 3px solid var(--line-2);
   animation: rise-in .42s calc(var(--i, 0) * 60ms) both;
 }
-.ov-section.ov-inbox { border-left-color: var(--purple); }
 .ov-section .section-label { margin-top: 0; }
 .ov-count { margin-left: .35rem; font-weight: 600; color: var(--purple); text-transform: none; letter-spacing: 0; }
-.ov-items, .ov-asks { margin: 0 0 .6rem; padding: 0; }
+.ov-items { margin: 0 0 .6rem; padding: 0; }
 .ov-items { list-style: none; }
 .ov-items li { display: flex; gap: .55rem; align-items: baseline; margin-bottom: .35rem; }
 .ov-mark {
@@ -1111,10 +1110,48 @@ a.search-hit { text-decoration: none; }
 .ov-items li.done .ov-mark { background: var(--green); border-color: var(--green); }
 .ov-items li.done .ov-text { color: var(--ink-3); text-decoration: line-through; text-decoration-thickness: 1px; }
 .ov-note { display: block; color: var(--ink-3); font-size: .86rem; }
-.ov-asks { padding-left: 1.2rem; }
-.ov-asks li { margin-bottom: .3rem; }
-.ov-asks a { color: var(--ink); text-decoration-color: var(--line-2); }
-.ov-asks a:hover { text-decoration-color: var(--purple); }
+
+/* The strip on the Sets page: the overview's title and counts on one line. */
+.ov-strip {
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem 1rem;
+  flex-wrap: wrap; margin-bottom: 1rem; padding-top: .8rem; padding-bottom: .8rem;
+  border-left: 3px solid var(--purple); animation: rise-in .42s both;
+}
+.ov-strip-main {
+  display: flex; align-items: baseline; gap: .4rem 1rem; flex-wrap: wrap; min-width: 0;
+  color: inherit; text-decoration: none;
+}
+.ov-strip-title { font-weight: 700; font-size: 1.05rem; letter-spacing: -.01em; }
+.ov-strip-main:hover .ov-strip-title { color: var(--purple); }
+.ov-chips { display: flex; gap: .4rem; flex-wrap: wrap; }
+.ov-chip {
+  padding: .05rem .55rem; border-radius: 999px; background: var(--card-2);
+  color: var(--ink-2); font-size: .85rem; white-space: nowrap;
+}
+.ov-chip b { color: var(--ink); }
+.ov-chip-ask { background: var(--purple); color: #fff; }
+.ov-chip-ask b { color: #fff; }
+
+/* The Overview page: the brief, then a card per inbox unit. */
+.ov-inbox-head { display: flex; align-items: baseline; gap: .5rem 1rem; flex-wrap: wrap; margin: 1.4rem 0 .7rem; }
+.ov-inbox-head h2 { margin: 0; }
+.ov-inbox-head .btn { margin-left: auto; }
+.ov-blocks { display: grid; gap: 1rem; }
+.ov-block { border-left: 3px solid var(--purple); animation: rise-in .42s calc(var(--i, 0) * 60ms) both; }
+.ov-block-head { display: flex; align-items: baseline; justify-content: space-between; gap: .8rem; }
+.ov-block-head h2 { margin: 0 0 .3rem; font-size: 1.1rem; }
+.ov-block .ov-count { margin: 0; white-space: nowrap; }
+.ov-qs { list-style: none; margin: .5rem 0 .7rem; padding: 0; }
+.ov-qs li { display: flex; gap: .6rem; align-items: baseline; padding: .45rem 0; border-top: 1px solid var(--line); }
+.ov-qs li:first-child { border-top: 0; }
+.ov-qs .ov-mark { border-color: var(--purple); border-radius: 50%; }
+.ov-qs li.done .ov-mark { background: var(--green); border-color: var(--green); }
+.ov-q { min-width: 0; }
+.ov-q a { color: var(--ink); text-decoration-color: var(--line-2); }
+.ov-q a:hover { text-decoration-color: var(--purple); }
+.ov-qs li.done .ov-q > a { color: var(--ink-2); }
+.ov-q .type-tag { margin-left: .2rem; font-size: .72rem; }
+.ov-answer { display: block; margin-top: .15rem; color: var(--ink-2); font-size: .9rem; }
 
 /* Light markdown in inbox passages, explanations and the overview. */
 .md > :first-child { margin-top: 0; }

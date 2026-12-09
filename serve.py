@@ -8,9 +8,8 @@ API so a session survives a browser-data wipe or a machine change:
 
     GET  /api/progress   stored JSON state, or 204 when none exists
     POST /api/progress   validate and atomically write a progress state
-    POST /api/responses?set=<folder>
-                         record or clear one answer of an inbox set in
-                         questions/<folder>/responses.json
+    POST /api/responses  record or clear one answer of the inbox in
+                         inbox/responses.json
 
 Python standard library only. Run ``./qt`` or ``python3 serve.py``. The server
 stops itself after five minutes without requests (``--idle-timeout`` changes it).
@@ -23,7 +22,6 @@ import datetime
 import errno
 import json
 import os
-import re
 import sys
 import tempfile
 import threading
@@ -62,8 +60,6 @@ def is_progress_state(payload: object) -> bool:
         and payload.get("v") == STATE_VERSION
     )
 
-
-FOLDER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 def clean_response(raw: object) -> dict | None:
@@ -120,7 +116,7 @@ class TrainerHandler(SimpleHTTPRequestHandler):
 
     progress_path: Path = ROOT / "progress" / "progress.json"
     progress_lock = threading.Lock()
-    bank_path: Path = ROOT / "questions"
+    inbox_path: Path = ROOT / "inbox"
     responses_lock = threading.Lock()
 
     def __init__(self, *args: object, **kwargs: object) -> None:
@@ -143,6 +139,14 @@ class TrainerHandler(SimpleHTTPRequestHandler):
 
     def _route(self) -> str:
         return urllib.parse.urlsplit(self.path).path
+
+    def translate_path(self, path: str) -> str:
+        """Serve /inbox/ from the inbox directory, which ``--inbox`` may move."""
+        route = urllib.parse.unquote(urllib.parse.urlsplit(path).path)
+        if route == "/inbox" or route.startswith("/inbox/"):
+            parts = [part for part in route.split("/")[2:] if part and part not in (".", "..")]
+            return str(self.inbox_path.joinpath(*parts))
+        return super().translate_path(path)
 
     def _unsafe_path(self) -> bool:
         path = urllib.parse.unquote(self._route())
@@ -403,29 +407,16 @@ class TrainerHandler(SimpleHTTPRequestHandler):
         else:
             self._send_bytes(204, b"", "application/json; charset=utf-8")
 
-    def _inbox_folders(self) -> list[str]:
-        """The folder names questions/index.json lists under ``inbox``."""
-        try:
-            index = json.loads((self.bank_path / "index.json").read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-            return []
-        names = index.get("inbox") if isinstance(index, dict) else None
-        if not isinstance(names, list):
-            return []
-        return [name for name in names if isinstance(name, str) and FOLDER_RE.match(name)]
-
     def _post_response(self) -> None:
-        """Record or clear one answer in ``<bank>/<folder>/responses.json``.
+        """Record or clear one answer in ``<inbox>/responses.json``.
 
-        Only folders listed as inbox sets are writable, and only this one
-        file in them. The body is ``{"id": question id, "response": {...}}``;
+        Only that one file is written, and only when the inbox has an
+        index.json. The body is ``{"id": question id, "response": {...}}``;
         ``"response": null`` removes the answer. Other answers in the file,
         including ones an agent edited by hand, are kept as they are.
         """
-        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-        folder = (query.get("set") or [""])[0]
-        if not FOLDER_RE.match(folder) or folder not in self._inbox_folders():
-            self._send_json(404, {"error": "no inbox set with that folder name"})
+        if not (self.inbox_path / "index.json").is_file():
+            self._send_json(404, {"error": "there is no inbox (no inbox/index.json)"})
             return
         body = self._read_body(MAX_RESPONSE_BODY)
         if body is None:
@@ -446,11 +437,7 @@ class TrainerHandler(SimpleHTTPRequestHandler):
             if response is None:
                 self._send_json(400, {"error": "invalid \"response\""})
                 return
-        directory = self.bank_path / folder
-        if not directory.is_dir():
-            self._send_json(404, {"error": "the inbox folder does not exist"})
-            return
-        path = directory / RESPONSES_FILE
+        path = self.inbox_path / RESPONSES_FILE
         try:
             with self.responses_lock:
                 try:
@@ -459,7 +446,7 @@ class TrainerHandler(SimpleHTTPRequestHandler):
                     stored = {}
                 except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                     # Never write over a file someone else broke by hand.
-                    self._send_json(409, {"error": f"{folder}/{RESPONSES_FILE} is not valid JSON"})
+                    self._send_json(409, {"error": f"inbox/{RESPONSES_FILE} is not valid JSON"})
                     return
                 if not isinstance(stored, dict):
                     stored = {}
@@ -548,10 +535,10 @@ def parse_args() -> argparse.Namespace:
         help="progress state path (default progress/progress.json, relative to the repo)",
     )
     parser.add_argument(
-        "--bank",
-        default="questions",
-        help="question bank directory whose inbox sets take answers "
-        "(default questions, relative to the repo; what /questions/ serves is unchanged)",
+        "--inbox",
+        default="inbox",
+        help="inbox directory served at /inbox/ and written by /api/responses "
+        "(default inbox, relative to the repo)",
     )
     parser.add_argument("--no-open", action="store_true", help="do not open a browser")
     parser.add_argument(
@@ -622,10 +609,10 @@ def main() -> int:
     if not progress_path.is_absolute():
         progress_path = (ROOT / progress_path).resolve()
     TrainerHandler.progress_path = progress_path
-    bank_path = Path(args.bank).expanduser()
-    if not bank_path.is_absolute():
-        bank_path = (ROOT / bank_path).resolve()
-    TrainerHandler.bank_path = bank_path
+    inbox_path = Path(args.inbox).expanduser()
+    if not inbox_path.is_absolute():
+        inbox_path = (ROOT / inbox_path).resolve()
+    TrainerHandler.inbox_path = inbox_path
 
     try:
         server = TrainerServer((args.host, args.port), TrainerHandler)

@@ -28,18 +28,18 @@
    * question order, cursor and per-answer reward, and dies with the tab. */
   var SESSION_KEY = 'questiontrainer.session.v1';
   var BANK_URL = '../questions/index.json';
+  var INBOX_URL = '../inbox/';
   /* Bare image paths are relative to the questions/ directory, not to the
    * page or to the set file, so an archived copy resolves the same way. */
   var IMAGE_BASE = new URL('.', new URL(BANK_URL, location.href)).href;
   var SOURCE_SETS = [];
   var LOAD_ERRORS = [];
-  /* Inbox sets (questions/index.json "inbox"): asked, not graded. Each one's
-   * folder name, and the answers read from its responses.json, by set id. */
+  /* The inbox (inbox/index.json at the top of the repository): asked, not
+   * graded. At most one set, and its answers from inbox/responses.json. */
   var INBOX_SETS = [];
-  var INBOX_FOLDERS = {};
   var INBOX_RESPONSES = {};
   var INBOX_KEY = 'questiontrainer.responses.v1';
-  /* questions/overview.json, normalised; null when there is none. */
+  /* inbox/overview.json, normalised; null when there is none. */
   var OVERVIEW = null;
   var LOCAL_STATE_PRESENT = false;
   var PERSISTENCE_MODE = 'browser';
@@ -663,13 +663,15 @@
 
   /* Read one set directory: its index.json, then every unit it lists. A bad
    * unit is reported and dropped; a bad directory index drops the whole set. */
-  async function loadFolder(name, indexUrl, build) {
+  async function loadFolder(name, indexUrl, build, given) {
     var folderUrl = new URL(name + '/', indexUrl);
-    var descriptor;
-    try {
-      descriptor = await fetchJSON(new URL('index.json', folderUrl));
-    } catch (err) {
-      return { set: null, errors: [name + '/index.json: ' + err.message] };
+    var descriptor = given;
+    if (!descriptor) {
+      try {
+        descriptor = await fetchJSON(new URL('index.json', folderUrl));
+      } catch (err) {
+        return { set: null, errors: [name + '/index.json: ' + err.message] };
+      }
     }
 
     var folder;
@@ -689,6 +691,7 @@
   async function loadBank() {
     SOURCE_SETS = [];
     LOAD_ERRORS = [];
+    await Promise.all([loadInbox(), loadOverview()]);
     var indexUrl = new URL(BANK_URL, location.href);
     var index;
     try {
@@ -735,55 +738,58 @@
       seen[result.set.id] = true;
       SOURCE_SETS.push(result.set);
     });
-    await loadInbox(index, indexUrl, seen);
-    await loadOverview(indexUrl);
   }
 
-  /* Inbox sets load like quiz sets, plus their responses.json, which is
-   * absent until the first answer. Their ids share the bank's namespace. */
-  async function loadInbox(index, indexUrl, seen) {
+  /* The inbox lives apart from the bank, in inbox/ at the top of the
+   * repository: index.json names its unit files like a set folder does (the
+   * title and id may be left out), responses.json holds the answers and
+   * overview.json the brief. Every file is optional; a missing one is quiet. */
+  async function fetchOptional(url) {
+    var response = await fetch(url, { cache: 'no-store' });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    var text = await response.text();
+    try {
+      return JSON.parse(text);
+    } catch (err) {
+      throw new Error('invalid JSON: ' + err.message);
+    }
+  }
+
+  async function loadInbox() {
     INBOX_SETS = [];
-    INBOX_FOLDERS = {};
     INBOX_RESPONSES = {};
-    var names = C.inboxFolders(index);
-    var results = await Promise.all(names.map(function (name) {
-      return loadFolder(name, indexUrl, C.buildInboxSet);
-    }));
-    var stored = await Promise.all(names.map(function (name) {
-      return fetch(new URL(name + '/responses.json', indexUrl), { cache: 'no-store' })
-        .then(function (response) {
-          if (response.status === 404) return {};
-          if (!response.ok) throw new Error('HTTP ' + response.status);
-          return response.json();
-        }).catch(function (err) {
-          LOAD_ERRORS.push(name + '/responses.json: ' + err.message);
-          return {};
-        });
-    }));
-    results.forEach(function (result, i) {
-      LOAD_ERRORS = LOAD_ERRORS.concat(result.errors);
-      if (!result.set) return;
-      if (seen[result.set.id]) {
-        LOAD_ERRORS.push(names[i] + ': duplicate set id "' + result.set.id +
-          '" (already loaded from another directory).');
-        return;
-      }
-      seen[result.set.id] = true;
-      INBOX_SETS.push(result.set);
-      INBOX_FOLDERS[result.set.id] = names[i];
-      INBOX_RESPONSES[result.set.id] = C.responsesFor(result.set, stored[i]);
-    });
+    var base = new URL(INBOX_URL, location.href);
+    var descriptor;
+    try {
+      descriptor = await fetchOptional(new URL('index.json', base));
+    } catch (err) {
+      LOAD_ERRORS.push('inbox/index.json: ' + err.message);
+      return;
+    }
+    if (!descriptor) return;
+    if (descriptor && typeof descriptor === 'object' && !Array.isArray(descriptor) &&
+        !descriptor.title) descriptor.title = 'Inbox';
+    var stored = {};
+    try {
+      stored = (await fetchOptional(new URL('responses.json', base))) || {};
+    } catch (err) {
+      LOAD_ERRORS.push('inbox/responses.json: ' + err.message);
+    }
+    var result = await loadFolder('inbox', new URL('../', base), C.buildInboxSet, descriptor);
+    LOAD_ERRORS = LOAD_ERRORS.concat(result.errors);
+    if (!result.set) return;
+    INBOX_SETS.push(result.set);
+    INBOX_RESPONSES[result.set.id] = C.responsesFor(result.set, stored);
   }
 
-  async function loadOverview(indexUrl) {
+  async function loadOverview() {
     OVERVIEW = null;
     try {
-      var response = await fetch(new URL('overview.json', indexUrl), { cache: 'no-store' });
-      if (response.status === 404) return;
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      OVERVIEW = C.normalizeOverview(JSON.parse(await response.text()));
+      var raw = await fetchOptional(new URL('overview.json', new URL(INBOX_URL, location.href)));
+      if (raw) OVERVIEW = C.normalizeOverview(raw);
     } catch (err) {
-      LOAD_ERRORS.push('overview.json: ' + err.message);
+      LOAD_ERRORS.push('inbox/overview.json: ' + err.message);
     }
   }
 
@@ -887,7 +893,7 @@
       active = homeOf(route.params.get('set') || '').route;
     } else if (path === '/search') {
       active = searchHome(route.params.get('archived') === '1').route;
-    } else if (path === '/inbox') {
+    } else if (path === '/inbox' || path === '/overview') {
       active = '/';
     }
     $$('#nav a').forEach(function (link) {
@@ -1007,6 +1013,7 @@
     else if (route.path === '/browse') renderBrowse(route.params);
     else if (route.path === '/search') renderSearch(route.params);
     else if (route.path === '/inbox') renderInbox(route.params);
+    else if (route.path === '/overview') renderOverview();
     else renderHome(route.params);
     if (routeChanged) {
       appEl.classList.remove('view-in');
@@ -1222,7 +1229,7 @@
     var due = dueNow(now);
     var rows = active.map(function (set) { return C.setStats(state, set, now); });
 
-    var html = overviewHTML() + '<div class="hero">' +
+    var html = overviewStripHTML() + '<div class="hero">' +
       '<div class="card"><h1>Question Trainer</h1>' +
       '<p class="muted">Pick one question set and work through it. A set is a folder of one ' +
       'or more units; practice it whole or one unit at a time. Every session stays inside ' +
@@ -3051,9 +3058,10 @@
       '<h2 class="section-label" style="margin-top:1.1rem">Sets page</h2>' +
       '<label class="field check"><input type="checkbox" id="s-overview"' +
         (state.settings.overview !== false ? ' checked' : '') + '>' +
-        '<span class="field-text">Show the overview at the top of the Sets page ' +
-        '<span class="muted small">(<code>questions/overview.json</code> and the inbox ' +
-        'questions waiting for an answer; with it off, inbox sets are listed as cards)' +
+        '<span class="field-text">Show the overview strip at the top of the Sets page ' +
+        '<span class="muted small">(what is waiting in the inbox and in ' +
+        '<code>inbox/overview.json</code>, and the way to the Overview page; with it ' +
+        'off, the inbox is listed as a card)' +
         '</span></span></label>' +
       '</div>' +
       '<div class="card"><h2>Question data</h2>' +
@@ -3285,10 +3293,12 @@
       '<p class="small muted">A broken unit file is skipped and reported in the banner with ' +
       'its folder and file name; the rest of the set still loads. Duplicate or missing set ' +
       'ids are reported too.</p></div>' +
-      '<div class="card"><h2>Inbox sets and the overview</h2>' +
-      '<p>Folders listed under <code>"inbox"</code> in <code>questions/index.json</code> ' +
-      'hold questions asked of you, with no right answer: every answer counts as right ' +
-      'and is written to <code>questions/&lt;folder&gt;/responses.json</code>.</p>' +
+      '<div class="card"><h2>The inbox and the overview</h2>' +
+      '<p>The <code>inbox/</code> folder at the top of the repository, apart from ' +
+      '<code>questions/</code>, holds questions asked of you, with no right answer. ' +
+      '<code>inbox/index.json</code> lists its unit files like a set index (<code>title</code> ' +
+      'and <code>id</code> may be left out); every answer counts as right and is written ' +
+      'to <code>inbox/responses.json</code>.</p>' +
       '<table><thead><tr><th scope="col">Field</th><th scope="col"></th>' +
       '<th scope="col">Meaning</th></tr></thead><tbody>' +
       '<tr><td><code>type</code></td><td>optional</td><td><code>single</code>, ' +
@@ -3307,10 +3317,12 @@
       '<tr><td><code>passage</code>, <code>explanation</code></td><td>optional</td><td>Light ' +
         'markdown: headings, lists, quotes, code, bold, italic and links.</td></tr>' +
       '</tbody></table>' +
-      '<p><code>questions/overview.json</code> (optional) fills the top of the Sets page: ' +
+      '<p><code>inbox/overview.json</code> (optional) is the brief at the top of the ' +
+      '<a href="#/overview">Overview</a> page, above every inbox question: ' +
       '<code>{ "title", "updated", "sections": [{ "title", "text", "items" }] }</code>, an ' +
-      'item being a string or <code>{ "text", "done", "note" }</code>. Settings can turn ' +
-      'the overview off. The full reference is in <code>questions/README.md</code>.</p></div>' +
+      'item being a string or <code>{ "text", "done", "note" }</code>. The Sets page shows ' +
+      'only a strip with the counts, which Settings can turn off. The full reference is in ' +
+      '<code>questions/README.md</code>.</p></div>' +
       '<div class="card"><h2>Running it</h2>' +
       '<p>Start the trainer from the repository root:</p>' +
       '<pre class="code">./qt' + '\n' +
@@ -3692,63 +3704,169 @@
     }
   }
 
-  /* The top of the Sets page: the overview file's sections, then every inbox
-   * question still waiting for an answer. Nothing to show, nothing drawn. */
-  function overviewHTML() {
-    if (!overviewOn()) return '';
-    var sections = OVERVIEW ? OVERVIEW.sections : [];
-    var waiting = INBOX_SETS.map(function (set) {
-      return { set: set, stats: C.inboxStats(set, INBOX_RESPONSES[set.id]) };
+  /* Everything the overview has to say, counted: for the strip on the Sets
+   * page and the head of the Overview page. */
+  function overviewCounts() {
+    var counts = { answer: 0, read: 0, answered: 0, items: 0, sets: [] };
+    INBOX_SETS.forEach(function (set) {
+      var stats = C.inboxStats(set, INBOX_RESPONSES[set.id]);
+      stats.waitingQuestions.forEach(function (question) {
+        if (question.type === 'info') counts.read++;
+        else counts.answer++;
+      });
+      counts.answered += stats.answered;
+      if (stats.waiting) counts.sets.push({ set: set, waiting: stats.waiting });
     });
-    if (!OVERVIEW && !waiting.length) return '';
-
-    var parts = sections.map(function (section, i) {
-      return '<section class="ov-section" style="--i:' + i + '">' +
-        (section.title ? '<h2 class="section-label">' + esc(section.title) + '</h2>' : '') +
-        (section.text ? '<div class="md">' + markdownHTML(section.text) + '</div>' : '') +
-        (section.items.length ? '<ul class="ov-items">' + section.items.map(function (item) {
-          return '<li class="' + (item.done ? 'done' : '') + '">' +
-            '<span class="ov-mark" aria-hidden="true"></span>' +
-            '<span class="ov-text">' + (item.done ? '<span class="sr-only">Done: </span>' : '') +
-              inlineHTML(item.text) +
-              (item.note ? '<span class="ov-note">' + inlineHTML(item.note) + '</span>' : '') +
-            '</span></li>';
-        }).join('') + '</ul>' : '') +
-        '</section>';
+    (OVERVIEW ? OVERVIEW.sections : []).forEach(function (section) {
+      section.items.forEach(function (item) { if (!item.done) counts.items++; });
     });
+    return counts;
+  }
 
-    waiting.forEach(function (entry, k) {
-      var set = entry.set;
-      var stats = entry.stats;
-      var shown = stats.waitingQuestions.slice(0, 8);
-      parts.push('<section class="ov-section ov-inbox" style="--i:' + (sections.length + k) + '">' +
-        '<h2 class="section-label">' + esc(set.title) +
-          ' <span class="ov-count">' + (stats.waiting
-            ? stats.waiting + ' waiting' : 'all answered') + '</span></h2>' +
-        (shown.length ? '<ol class="ov-asks">' + shown.map(function (question) {
-          return '<li><a href="' + esc(inboxHref(set.id, question.id)) + '">' +
-            esc(question.question) + '</a></li>';
-        }).join('') + '</ol>' : '<p class="muted small">Nothing waiting. ' +
-          plural(stats.answered, 'answer') + ' on file.</p>') +
-        (stats.waiting > shown.length
-          ? '<p class="muted small">and ' + (stats.waiting - shown.length) + ' more</p>' : '') +
-        '<p class="row">' +
-          (stats.waiting ? '<a class="btn btn-primary btn-sm" href="' +
-            esc(inboxHref(set.id)) + '">Answer ' + stats.waiting + '</a>' : '') +
-          (stats.answered ? '<a class="btn btn-sm" href="' +
-            esc(inboxHref(set.id, C.questionsOf(set)[0].id)) + '">Your answers</a>' : '') +
-        '</p></section>');
+  function overviewTitle() {
+    return (OVERVIEW && OVERVIEW.title) || todayHeading();
+  }
+
+  /* Where "Answer" goes: the first inbox set with a question waiting. */
+  function firstWaitingHref(counts) {
+    return counts.sets.length ? inboxHref(counts.sets[0].set.id) : '';
+  }
+
+  /* The Sets page carries only a strip: the overview's title, what is
+   * waiting, and the way in. Nothing to show, nothing drawn. */
+  function overviewStripHTML() {
+    if (!overviewOn() || (!OVERVIEW && !INBOX_SETS.length)) return '';
+    var counts = overviewCounts();
+    var chips = [];
+    if (counts.answer) chips.push('<span class="ov-chip ov-chip-ask"><b>' + counts.answer +
+      '</b> to answer</span>');
+    if (counts.read) chips.push('<span class="ov-chip"><b>' + counts.read + '</b> to read</span>');
+    (OVERVIEW ? OVERVIEW.sections : []).forEach(function (section) {
+      var open = section.items.filter(function (item) { return !item.done; }).length;
+      if (section.title && open) chips.push('<span class="ov-chip"><b>' + open + '</b> ' +
+        esc(section.title.toLowerCase()) + '</span>');
     });
+    if (!chips.length) chips.push('<span class="muted">Nothing waiting</span>');
+    var answerHref = firstWaitingHref(counts);
+    return '<section class="card ov-strip" aria-label="Overview">' +
+      '<a class="ov-strip-main" href="#/overview">' +
+        '<span class="ov-strip-title">' + esc(overviewTitle()) + '</span>' +
+        '<span class="ov-chips">' + chips.join('') + '</span>' +
+      '</a>' +
+      '<span class="row ov-strip-actions">' +
+        (counts.answer && answerHref ? '<a class="btn btn-primary btn-sm" href="' +
+          esc(answerHref) + '">Answer ' + counts.answer + '</a>' : '') +
+        '<a class="btn btn-sm" href="#/overview">Open overview</a>' +
+      '</span></section>';
+  }
 
-    var title = (OVERVIEW && OVERVIEW.title) || todayHeading();
-    return '<section class="card overview" aria-label="Overview">' +
-      '<div class="ov-head"><h2 class="ov-title">' + esc(title) + '</h2>' +
-        (OVERVIEW && OVERVIEW.updated
-          ? '<span class="muted small">Updated ' + esc(OVERVIEW.updated) + '</span>' : '') +
-      '</div>' +
-      (parts.length ? '<div class="ov-grid">' + parts.join('') + '</div>'
-        : '<p class="muted">Nothing for today.</p>') +
+  function overviewSectionHTML(section, i) {
+    return '<section class="ov-section" style="--i:' + i + '">' +
+      (section.title ? '<h2 class="section-label">' + esc(section.title) + '</h2>' : '') +
+      (section.text ? '<div class="md">' + markdownHTML(section.text) + '</div>' : '') +
+      (section.items.length ? '<ul class="ov-items">' + section.items.map(function (item) {
+        return '<li class="' + (item.done ? 'done' : '') + '">' +
+          '<span class="ov-mark" aria-hidden="true"></span>' +
+          '<span class="ov-text">' + (item.done ? '<span class="sr-only">Done: </span>' : '') +
+            inlineHTML(item.text) +
+            (item.note ? '<span class="ov-note">' + inlineHTML(item.note) + '</span>' : '') +
+          '</span></li>';
+      }).join('') + '</ul>' : '') +
       '</section>';
+  }
+
+  function responseSummaryHTML(question, response) {
+    if (!response) return '';
+    var answer = [response.labels.join(', '), response.text].filter(Boolean).map(esc).join(' · ');
+    return '<span class="ov-answer">' + (answer ||
+      (question.type === 'info' ? 'Read' : 'Answered')) +
+      (response.note ? ' <span class="muted">— ' + esc(response.note) + '</span>' : '') +
+      '</span>';
+  }
+
+  /* One inbox set on the Overview page: a block per unit, every question in
+   * it, waiting ones marked and answered ones with what you said. */
+  function inboxSetBlocksHTML(set, first) {
+    var responses = INBOX_RESPONSES[set.id] || {};
+    return set.units.map(function (unit, k) {
+      var questions = unit.questions;
+      var waiting = questions.filter(function (question) { return !responses[question.id]; });
+      if (!questions.length) return '';
+      return '<section class="card ov-block" style="--i:' + (first + k) + '">' +
+        '<div class="ov-block-head"><h2>' + esc(unit.title) +
+          (INBOX_SETS.length > 1 ? ' <span class="muted small">· ' + esc(set.title) + '</span>' : '') +
+          '</h2><span class="ov-count">' + (waiting.length
+            ? waiting.length + ' waiting' : 'all done') + '</span></div>' +
+        (unit.description ? '<p class="muted small">' + esc(unit.description) + '</p>' : '') +
+        '<ul class="ov-qs">' + questions.map(function (question) {
+          var response = responses[question.id];
+          return '<li class="' + (response ? 'done' : 'waiting') + '">' +
+            '<span class="ov-mark" aria-hidden="true"></span>' +
+            '<span class="ov-q">' +
+              '<a href="' + esc(inboxHref(set.id, question.id)) + '">' +
+                (response ? '<span class="sr-only">Done: </span>' : '') +
+                esc(question.question) + '</a>' +
+              ' <span class="tag type-tag">' + TYPE_LABEL[question.type] + '</span>' +
+              responseSummaryHTML(question, response) +
+            '</span></li>';
+        }).join('') + '</ul>' +
+        (waiting.length ? '<p class="row"><a class="btn btn-primary btn-sm" href="' +
+          esc(inboxHref(set.id, waiting[0].id)) + '">' +
+          (waiting.every(function (q) { return q.type === 'info'; }) ? 'Read ' : 'Answer ') +
+          waiting.length + '</a></p>' : '') +
+        '</section>';
+    }).join('');
+  }
+
+  /* #/overview: the whole overview file and every inbox question. */
+  function renderOverview() {
+    var title = overviewTitle();
+    setPageTitle([title, 'Overview']);
+    var counts = overviewCounts();
+    var sections = OVERVIEW ? OVERVIEW.sections : [];
+    var answerHref = firstWaitingHref(counts);
+    var summary = [];
+    if (counts.answer) summary.push(plural(counts.answer, 'question') + ' to answer');
+    if (counts.read) summary.push(counts.read + ' to read');
+    if (counts.answered) summary.push(counts.answered + ' done');
+
+    var html = '<div class="overview-view">' +
+      '<div class="prac-head">' +
+        '<a class="btn btn-ghost btn-sm" href="#/">← Sets</a>' +
+        '<h1 class="head-title">' + esc(title) + '</h1>' +
+        '<div class="prac-tools">' +
+          (OVERVIEW && OVERVIEW.updated
+            ? '<span class="pill" title="When inbox/overview.json was written">Updated ' +
+              esc(OVERVIEW.updated) + '</span>' : '') +
+        '</div>' +
+      '</div>';
+    if (!overviewOn()) {
+      html += '<div class="card"><p class="muted">The overview is turned off in ' +
+        '<a href="#/settings">Settings</a>; this page still works.</p></div>';
+    }
+    if (sections.length) {
+      html += '<section class="card overview" aria-label="Brief"><div class="ov-grid">' +
+        sections.map(overviewSectionHTML).join('') + '</div></section>';
+    }
+    if (INBOX_SETS.length) {
+      html += '<div class="ov-inbox-head"><h2>Inbox</h2>' +
+        (summary.length ? '<span class="muted">' + summary.join(' · ') + '</span>' : '') +
+        (counts.answer && answerHref ? '<a class="btn btn-primary btn-sm" href="' +
+          esc(answerHref) + '">Answer all</a>' : '') + '</div>';
+      var first = sections.length;
+      html += '<div class="ov-blocks">' + INBOX_SETS.map(function (set) {
+        var out = inboxSetBlocksHTML(set, first);
+        first += set.units.length;
+        return out;
+      }).join('') + '</div>';
+    }
+    if (!sections.length && !INBOX_SETS.length) {
+      html += '<div class="card"><h2>Nothing here</h2><p class="muted">Write ' +
+        '<code>inbox/overview.json</code> or <code>inbox/index.json</code> with a unit of ' +
+        'questions; the <a href="#/format">format page</a> ' +
+        'shows how.</p></div>';
+    }
+    appEl.innerHTML = html + '</div>';
   }
 
   /* With the overview off, inbox sets are still reachable: one card each,
@@ -3777,7 +3895,12 @@
    * written, and whether the question on screen was just sent. */
   var inbox = null;
 
+  function inboxBack() {
+    return overviewOn() ? { href: '#/overview', label: 'Overview' } : { href: '#/', label: 'Sets' };
+  }
+
   function inboxSet(setId) {
+    if (!setId) return INBOX_SETS[0] || null;
     for (var i = 0; i < INBOX_SETS.length; i++) {
       if (INBOX_SETS[i].id === setId) return INBOX_SETS[i];
     }
@@ -3805,9 +3928,9 @@
     var set = inboxSet(params.get('set') || '');
     if (!set) {
       setPageTitle(['Inbox']);
-      appEl.innerHTML = '<div class="card"><h1>No such inbox set</h1>' +
-        '<p class="muted">It is not listed under <code>"inbox"</code> in ' +
-        '<code>questions/index.json</code>, or its folder could not be read.</p>' +
+      appEl.innerHTML = '<div class="card"><h1>No inbox</h1>' +
+        '<p class="muted">There is no <code>inbox/index.json</code>, or it could not be ' +
+        'read.</p>' +
         '<p><a class="btn" href="#/">← Sets</a></p></div>';
       return;
     }
@@ -3826,7 +3949,8 @@
     appEl.innerHTML =
       '<div class="practice-view inbox-view" id="practice-view">' +
         '<div class="prac-head">' +
-          '<a class="btn btn-ghost btn-sm" href="#/">← Sets</a>' +
+          '<a class="btn btn-ghost btn-sm" href="' + inboxBack().href + '">← ' +
+            inboxBack().label + '</a>' +
           '<h1 class="head-title">' + esc(set.title) +
             ' <span class="muted small head-mode">· Answer</span></h1>' +
           '<div class="prac-tools">' +
@@ -3965,7 +4089,7 @@
     }
     if (!inbox.sent) return '';
     var where = PERSISTENCE_MODE === 'disk'
-      ? 'Saved to <code>questions/' + esc(INBOX_FOLDERS[inbox.set.id]) + '/responses.json</code>.'
+      ? 'Saved to <code>inbox/responses.json</code>.'
       : 'Saved in this browser only: start the app with <code>./qt</code> to write it to disk.';
     return '<div class="feedback correct">' +
       '<div class="verdict"><span class="icon" aria-hidden="true">✓</span>' +
@@ -4070,8 +4194,7 @@
       }
     }
     try {
-      var reply = await fetch('../api/responses?set=' +
-        encodeURIComponent(INBOX_FOLDERS[set.id]), {
+      var reply = await fetch('../api/responses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: questionId, response: response })
@@ -4139,8 +4262,7 @@
       '<h1>All answered</h1>' +
       '<p class="muted">' + plural(stats.answered, 'answer') + ' in ' + esc(set.title) + '. ' +
         (PERSISTENCE_MODE === 'disk'
-          ? 'They are in <code>questions/' + esc(INBOX_FOLDERS[set.id]) +
-            '/responses.json</code>.'
+          ? 'They are in <code>inbox/responses.json</code>.'
           : 'They are saved in this browser.') + '</p>' +
       '<ol class="inbox-summary">' + C.questionsOf(set).map(function (question) {
         var response = responses[question.id];
@@ -4152,7 +4274,8 @@
           (response && response.note ? ' <span class="muted">— ' + esc(response.note) +
             '</span>' : '') + '</span></li>';
       }).join('') + '</ol>' +
-      '<p class="row"><a class="btn btn-primary" href="#/">Back to sets</a></p></div>';
+      '<p class="row"><a class="btn btn-primary" href="' + inboxBack().href + '">Back to ' +
+        inboxBack().label.toLowerCase() + '</a></p></div>';
     inbox = null;
     var heading = $('#app h1');
     if (heading) heading.setAttribute('tabindex', '-1');

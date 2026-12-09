@@ -12,3 +12,7 @@ progress/
 
 questions/
 !questions/README.md
+
+# The inbox: questions asked of you, answers and the overview.
+inbox/*
+!inbox/README.md

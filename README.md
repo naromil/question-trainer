@@ -198,22 +198,24 @@ skipped; the rest of the set still loads. The complete field reference, validati
 rules and an "add a set" recipe are in [questions/README.md](questions/README.md);
 the in-app **Format** screen shows a compact version.
 
-### Inbox sets and the overview
+### The inbox and the overview
 
-Folders listed under `"inbox"` in `questions/index.json` are **inbox sets**:
-questions someone else asks you, with no right answer. A question can ask you to
-pick one choice, pick several, write an answer, or just read a notice; a
-recommended choice is tagged, and every question has a note field. Every answer
-counts as right and gets the same pulse, sparks and chime as a correct quiz answer.
-With `./qt` running, answers are written straight to
-`questions/<folder>/responses.json`, so whoever wrote the questions (a person, a
-script, an assistant) can read them back from disk.
+The `inbox/` folder, apart from the bank, holds questions someone else asks you,
+with no right answer. A question can ask you to pick one choice, pick several,
+write an answer, or just read a notice; a recommended choice is tagged, and every
+question has a note field. Every answer counts as right and gets the same pulse,
+sparks and chime as a correct quiz answer. With `./qt` running, answers are
+written straight to `inbox/responses.json`, so whoever wrote the questions (a
+person, a script, an assistant) can read them back from disk.
 
-The top of the Sets page is an **overview**: the sections of the optional
-`questions/overview.json` (a day plan, notes, anything worth knowing) and every
-inbox question still waiting, each linking straight to it. **Settings → Show the
-overview** turns it off. The formats are in
-[questions/README.md](questions/README.md).
+The **Overview** page (`#/overview`) gathers it all: the sections of the optional
+`inbox/overview.json` (a day plan, notes, anything worth knowing), then every
+inbox question grouped by unit, the waiting ones marked and the answered ones with
+what you said. The Sets page carries only a one-line strip: the overview's title,
+how many questions wait to be answered or read, and buttons to answer them or open
+the Overview. **Settings → Show the overview strip** turns the strip off; the
+inbox is then listed as a card. The formats are in
+[inbox/README.md](inbox/README.md).
 
 ## Layout
 
@@ -226,6 +228,8 @@ app/app.js              routing, rendering, localStorage + disk mirror
 questions/index.json    list of set folders the app loads
 questions/<set>/        one folder per set: index.json + its unit files
 questions/README.md     complete question-data format reference
+inbox/                  the inbox: questions asked of you, responses.json, overview.json
+inbox/README.md         inbox and overview format reference
 serve.py                stdlib static server + disk progress API
 qt                      one-command launcher for serve.py
 install.sh              installs the desktop entry for the current user

@@ -2134,14 +2134,14 @@
   }
 
   /* ------------------------------------------------------------------
-   * Inbox sets and the overview
+   * The inbox and the overview
    *
-   * An inbox set is a set folder listed under "inbox" in questions/index.json
-   * instead of "sets". Its questions are asked, not tested: there is no right
-   * answer, every answer counts as right, and what was picked, typed and noted
-   * is written to questions/<folder>/responses.json, where whoever wrote the
-   * questions (a person, a script or an agent) reads it back. Inbox sets have
-   * no mastery, review or archive; they live beside the bank, not in it.
+   * The inbox is a set folder of its own, inbox/ at the top of the repository,
+   * apart from the question bank. Its questions are asked, not tested: there
+   * is no right answer, every answer counts as right, and what was picked,
+   * typed and noted is written to inbox/responses.json, where whoever wrote
+   * the questions (a person, a script or an agent) reads it back. The inbox
+   * has no mastery, review or archive. inbox/overview.json is the brief.
    *
    * Question types: "single" (one choice), "multiple" (any number of
    * choices), "text" (a written answer) and "info" (nothing to choose: it is
@@ -2151,20 +2151,6 @@
    * ------------------------------------------------------------------ */
   var INBOX_TYPES = ['single', 'multiple', 'text', 'info'];
   var RESPONSE_TEXT_MAX = 20000;
-
-  function inboxFolders(index) {
-    if (!index || typeof index !== 'object' || Array.isArray(index)) return [];
-    if (!Array.isArray(index.inbox)) return [];
-    var seen = {};
-    var names = [];
-    index.inbox.forEach(function (value) {
-      var name = typeof value === 'string' ? value.trim() : '';
-      if (!bareName(name) || seen[name]) return;
-      seen[name] = true;
-      names.push(name);
-    });
-    return names;
-  }
 
   /* Figures: the single image/imageAlt/imageCaption fields of a quiz question,
    * plus an "images" list of paths or { src, alt, caption } objects. */
@@ -2424,7 +2410,6 @@
     normalizeFolder: normalizeFolder,
     normalizeUnit: normalizeUnit,
     buildSet: buildSet,
-    inboxFolders: inboxFolders,
     normalizeInboxQuestion: normalizeInboxQuestion,
     buildInboxSet: buildInboxSet,
     normalizeResponse: normalizeResponse,
