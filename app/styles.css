@@ -389,7 +389,7 @@ kbd {
 .mastery-pill.is-up { animation: chip-up .55s ease-out; }
 .mastery-pill.is-down { animation: chip-down .55s ease-out; }
 .streak-chip { color: var(--amber); border-color: transparent; background: var(--amber-soft); font-weight: 650; }
-.streak-chip[hidden] { display: none; }
+.streak-chip[hidden], .sound-pill[hidden] { display: none; }
 .streak-chip.pop { animation: fx-chip .3s ease-out; }
 .streak-chip.hot { background: var(--amber); color: var(--card); }
 
