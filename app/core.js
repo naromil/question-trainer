@@ -1916,6 +1916,18 @@
     return out;
   }
 
+  /* The sets the question search looks through: the active sets as the
+   * browser lists them (archived units left out), and, when asked, the
+   * archived whole sets after them, which keep Browse in the Archive. */
+  function searchSets(state, sourceSets, withArchived) {
+    var out = browseSets(state, sourceSets);
+    if (!withArchived) return out;
+    Object.keys(state.archived || {}).forEach(function (id) {
+      if (state.archived[id]) out.push(state.archived[id]);
+    });
+    return out;
+  }
+
   /* Everything in the archive, newest first: whole sets (kind 'set') and single
    * units (kind 'unit'). */
   function archivedSets(state) {
@@ -2202,6 +2214,7 @@
     activeDueCount: activeDueCount,
     reviewableSets: reviewableSets,
     dueCounts: dueCounts,
+    searchSets: searchSets,
     parseProgressImport: parseProgressImport,
     mergeImported: mergeImported,
     progressSummary: progressSummary,

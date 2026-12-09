@@ -808,7 +808,7 @@
     if (path === '/practice' || path === '/browse') {
       active = homeOf(route.params.get('set') || '').route;
     } else if (path === '/search') {
-      active = '/';
+      active = searchHome(route.params.get('archived') === '1').route;
     }
     $$('#nav a').forEach(function (link) {
       if (link.getAttribute('data-route') === active) link.setAttribute('aria-current', 'page');
@@ -1192,7 +1192,10 @@
             : '') + ', or restore a set to put it back here.'
           : 'Add your sets to <code>questions/index.json</code>, then reload the page. ' +
             'The format is on the <a href="#/format">format page</a>.') + '</p>' +
-        (archived.length ? '<p><a class="btn btn-primary" href="#/archive">Open Archive</a></p>' : '') +
+        (archived.length ? '<p class="row"><a class="btn btn-primary" href="#/archive">' +
+          'Open Archive</a>' + (Object.keys(state.archived || {}).length
+            ? '<a class="btn" href="' + searchHref('', true) + '">Search questions</a>'
+            : '') + '</p>' : '') +
         '</div>';
     }
 
@@ -1209,55 +1212,90 @@
 
   function matchCount(n) { return n + (n === 1 ? ' match' : ' matches'); }
 
-  function searchHref(query) {
-    return '#/search' + (query ? '?q=' + encodeURIComponent(query) : '');
+  function searchHref(query, withArchived) {
+    var parts = [];
+    if (query) parts.push('q=' + encodeURIComponent(query));
+    if (withArchived) parts.push('archived=1');
+    return '#/search' + (parts.length ? '?' + parts.join('&') : '');
   }
 
-  /* One question search over every active set, from the Sets screen. Each
-   * match opens the question in Browse. The query lives in the hash, so Back
-   * from Browse returns to the same results. */
+  /* Where a search goes back to: the Archive when it takes in archived sets
+   * (it was opened there, or they were ticked in), the set list otherwise. */
+  function searchHome(withArchived) {
+    return withArchived
+      ? { route: '/archive', href: '#/archive', back: '← Archive' }
+      : { route: '/', href: '#/', back: '← Sets' };
+  }
+
+  /* One question search over every active set, from the Sets screen, or over
+   * the archived sets too (opened from the Archive, or ticked in). Each match
+   * opens the question in Browse. The query and the tick live in the hash, so
+   * Back from Browse returns to the same results. */
   function renderSearch(params) {
     var query = params.get('q') || '';
+    var withArchived = params.get('archived') === '1';
+    var home = searchHome(withArchived);
     setPageTitle(query ? ['Search', query] : ['Search']);
     appEl.innerHTML =
       '<div class="search-view">' +
         '<div class="prac-head">' +
-          '<a class="btn btn-ghost btn-sm" href="#/">← Sets</a>' +
+          '<a class="btn btn-ghost btn-sm" id="search-back" href="' + home.href + '">' +
+            home.back + '</a>' +
           '<h1 class="head-title">Search questions</h1>' +
         '</div>' +
         '<div class="set-tools">' +
           '<label class="set-search"><span class="sr-only">Search every set</span>' +
             '<input type="search" id="question-search" placeholder="Search every set" ' +
               'value="' + esc(query) + '" autocomplete="off" spellcheck="false"></label>' +
+          '<label class="set-sort"><input type="checkbox" id="search-archived"' +
+            (withArchived ? ' checked' : '') + '> Archived sets too</label>' +
         '</div>' +
         '<p class="small muted" id="search-count" aria-live="polite"></p>' +
         '<div id="search-results"></div>' +
       '</div>';
-    paintSearch(query);
+    paintSearch(query, withArchived);
     var input = document.getElementById('question-search');
-    input.addEventListener('input', function (event) {
-      var value = event.target.value;
-      var hash = searchHref(value.trim() ? value : '');
+    var archivedBox = document.getElementById('search-archived');
+    function update() {
+      var value = input.value;
+      var archived = archivedBox.checked;
+      var hash = searchHref(value.trim() ? value : '', archived);
       /* Repaint in place so the input keeps focus; the hash follows quietly. */
       if (location.hash !== hash) {
         history.replaceState(null, '', hash);
         lastRenderedHash = location.hash;
       }
+      var back = document.getElementById('search-back');
+      var target = searchHome(archived);
+      if (back) {
+        back.setAttribute('href', target.href);
+        back.textContent = target.back;
+      }
+      setActiveNav(parseHash());
       setPageTitle(value.trim() ? ['Search', value.trim()] : ['Search']);
-      paintSearch(value);
-    });
+      paintSearch(value, archived);
+    }
+    input.addEventListener('input', update);
+    archivedBox.addEventListener('change', update);
     if (!query) input.focus({ preventScroll: true });
   }
 
-  function paintSearch(query) {
+  function paintSearch(query, withArchived) {
     var count = document.getElementById('search-count');
     var list = document.getElementById('search-results');
     if (!count || !list) return;
-    var sets = C.browseSets(state, SOURCE_SETS);
+    var sets = C.searchSets(state, SOURCE_SETS, withArchived);
+    var archivedIds = state.archived || {};
     var found = C.searchQuestions(state, sets, query, SEARCH_LIMIT);
     if (!query.trim()) {
+      var archivedCount = sets.filter(function (set) { return !!archivedIds[set.id]; }).length;
       count.textContent = 'Type to search the questions, passages, choices and ' +
-        'explanations of all ' + plural(sets.length, 'active set') + '.';
+        'explanations of ' + (withArchived
+          ? plural(sets.length - archivedCount, 'active set') + ' and ' +
+            plural(archivedCount, 'archived set')
+          : 'all ' + plural(sets.length, 'active set') +
+            (Object.keys(archivedIds).length ? ' (tick Archived sets too for the rest)' : '')) +
+        '.';
       list.innerHTML = '';
       return;
     }
@@ -1266,8 +1304,12 @@
       : 'Showing the first ' + found.matches.length + ' of ' + found.total + ' matches';
     if (!found.total) {
       list.innerHTML = '<div class="card"><p>No questions match “' + esc(query.trim()) +
-        '”.</p><p class="small muted">Deleted questions and archived sets are not ' +
-        'searched; find them in the <a href="#/archive">Archive</a>.</p></div>';
+        '”.</p><p class="small muted">' + (withArchived
+          ? 'Deleted questions and archived single units are not searched; find them in ' +
+            'the <a href="#/archive">Archive</a>.'
+          : 'Deleted questions and archived sets are not searched; tick ' +
+            '<b>Archived sets too</b>, or find them in the <a href="#/archive">Archive</a>.') +
+        '</p></div>';
       return;
     }
     var groups = [];
@@ -1282,6 +1324,7 @@
     list.innerHTML = groups.map(function (group) {
       var multi = C.unitsOf(group.set).length > 1;
       return '<section class="card search-group"><h2>' + esc(group.set.title) +
+        (archivedIds[group.set.id] ? ' <span class="tag">archived</span>' : '') +
         ' <span class="muted small">· ' + matchCount(group.items.length) +
         '</span></h2><ol class="browse-list">' +
         group.items.map(function (match) {
@@ -1402,7 +1445,12 @@
     var html = '<div class="card"><h1>Archive</h1>' +
       '<p class="muted">Archived sets and units keep their question copy and progress in this ' +
       'browser (mirrored to disk when served with <code>./qt</code>). Restore one to put it ' +
-      'back on the set list.</p></div>';
+      'back on the set list.</p>' +
+      (Object.keys(state.archived || {}).length
+        ? '<div class="row"><a class="btn btn-sm" href="' + searchHref('', true) +
+          '" title="Find questions in every set, archived ones included">' +
+          'Search questions</a></div>'
+        : '') + '</div>';
 
     if (!rows.length) {
       html += '<div class="card"><h2>Nothing archived</h2>' +
@@ -2702,7 +2750,7 @@
     var days = C.activity(state, 14);
     var peak = days.reduce(function (n, day) { return Math.max(n, day.a); }, 0);
     var trouble = C.troubleSpots(state, sets, 8);
-    var due = activeDue();
+    var due = dueNow(now);
     /* The chart is a 14-day window; its total must be the sum of those days,
      * not the all-time answer count shown elsewhere on the page. */
     var fortnight = days.reduce(function (n, day) { return n + day.a; }, 0);

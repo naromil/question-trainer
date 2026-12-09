@@ -2254,6 +2254,26 @@ test('setSessionShuffle: only unanswered questions change, and it round-trips', 
   assert.equal(session.questions[1], graded, 'a checked question is left as graded');
 });
 
+test('searchSets: archived whole sets only when asked, archived units never', () => {
+  const [solo] = load(rawSet({ id: 'solo', title: 'Solo', questions: [question({ id: 's1' })] }));
+  const multi = loadSet(
+    rawSet({ id: 'u1', title: 'Unit One', questions: [question({ id: 'm1' })] }),
+    rawSet({ id: 'u2', title: 'Unit Two', questions: [question({ id: 'm2' })] })
+  );
+  const state = C.emptyState(NOW);
+  C.archiveSet(state, solo, NOW);
+  C.archiveUnit(state, multi, multi.units[0], NOW + 1);
+  const sources = [solo, multi];
+
+  assert.deepEqual(C.searchSets(state, sources, false).map((set) => set.id), [multi.id]);
+  const both = C.searchSets(state, sources, true);
+  assert.deepEqual(both.map((set) => set.id), [multi.id, 'solo']);
+  assert.deepEqual(C.unitsOf(both[0]).map((unit) => unit.id), ['u2'],
+    'the archived unit stays out even with archived sets ticked');
+  assert.equal(C.searchQuestions(state, both, 's1').total, 1, 'the archived set is searched');
+  assert.equal(C.searchQuestions(state, both, 'm1').total, 0);
+});
+
 test('searchQuestions: one search across sets, deleted questions left out', () => {
   const build = (raw) => {
     const folder = C.normalizeFolder({ id: raw.id, title: raw.title, units: ['u.json'] }, raw.id);
