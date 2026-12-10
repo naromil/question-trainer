@@ -2368,7 +2368,8 @@
 
   /* Inline marks for the light markdown of inbox passages and the overview:
    * **bold**, *italic*, `code` and [label](url). Returns text runs for the
-   * app to escape; only http(s), mailto and in-app "#/" links are kept. */
+   * app to escape; only http(s), mailto, obsidian (vault notes) and in-app
+   * "#/" links are kept. */
   function inlineMarks(value) {
     var source = typeof value === 'string' ? value : '';
     var runs = [];
@@ -2380,7 +2381,7 @@
       if (match[1] != null) runs.push({ kind: 'code', text: match[1] });
       else if (match[2] != null) runs.push({ kind: 'b', text: match[2] });
       else if (match[3] != null) runs.push({ kind: 'i', text: match[3] });
-      else if (/^(?:https?:|mailto:|#\/)/i.test(match[5])) {
+      else if (/^(?:https?:|mailto:|obsidian:|#\/)/i.test(match[5])) {
         runs.push({ kind: 'a', text: match[4], href: match[5] });
       } else runs.push({ kind: 'text', text: match[0] });
       last = pattern.lastIndex;

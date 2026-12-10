@@ -1154,6 +1154,7 @@ a.search-hit { text-decoration: none; }
 .ov-answer { display: block; margin-top: .15rem; color: var(--ink-2); font-size: .9rem; }
 
 /* Light markdown in inbox passages, explanations and the overview. */
+.md { overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md .md-h { margin: .9em 0 .35em; font-size: 1rem; }
 .md h3.md-h { font-size: 1.08rem; }

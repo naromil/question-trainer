@@ -3618,7 +3618,7 @@
       if (run.kind === 'i') return '<em>' + esc(run.text) + '</em>';
       if (run.kind === 'code') return '<code>' + esc(run.text) + '</code>';
       if (run.kind === 'a') {
-        var outside = !/^#\//.test(run.href);
+        var outside = /^https?:/i.test(run.href);
         return '<a href="' + esc(run.href) + '"' +
           (outside ? ' target="_blank" rel="noopener noreferrer"' : '') + '>' +
           esc(run.text) + '</a>';

@@ -2416,6 +2416,9 @@ test('inlineMarks: bold, italic, code and safe links only', () => {
   assert.deepEqual(runs.filter((r) => r.kind !== 'text').map((r) => r.kind), ['b', 'i', 'code', 'a']);
   assert.equal(runs.find((r) => r.kind === 'a').href, 'https://x.org');
   assert.ok(runs.some((r) => r.kind === 'text' && r.text.indexOf('javascript:') >= 0));
+  const vault = C.inlineMarks('[note](obsidian://open?vault=V&file=a%2Fb)');
+  assert.equal(vault[0].kind, 'a');
+  assert.equal(vault[0].href, 'obsidian://open?vault=V&file=a%2Fb');
 });
 
 test('sanitizeState: the overview switch defaults on and keeps an explicit off', () => {
