@@ -264,8 +264,7 @@
   /* A unit file: an id, a title, and a non-empty question list. Question ids
    * must be unique inside the unit; buildSet() widens that to the whole set,
    * because progress is keyed by set id plus question id. */
-  function normalizeUnit(raw, index, normalizeItem) {
-    var normalizeOne = normalizeItem || normalizeQuestion;
+  function normalizeUnit(raw, index) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       throw new Error('unit ' + (index + 1) + ' must be an object');
     }
@@ -279,7 +278,7 @@
 
     var seen = {};
     var questions = raw.questions.map(function (question, i) {
-      var normalized = normalizeOne(question, i);
+      var normalized = normalizeQuestion(question, i);
       if (seen[normalized.id]) {
         throw new Error('unit "' + id + '" has duplicate question id "' + normalized.id + '"');
       }
@@ -326,7 +325,7 @@
    * read. `entries` is [{ file, raw }] for a parsed unit, or [{ file, error }]
    * when fetching/parsing it failed. Bad units are dropped with a message; a
    * set with no usable unit is not a set at all. */
-  function buildSet(folder, entries, normalizeItem) {
+  function buildSet(folder, entries) {
     var errors = [];
     var units = [];
     var seenUnit = {};
@@ -339,7 +338,7 @@
         return;
       }
       try {
-        var unit = normalizeUnit(entry.raw, units.length, normalizeItem);
+        var unit = normalizeUnit(entry.raw, units.length);
         if (seenUnit[unit.id]) {
           throw new Error('duplicate unit id "' + unit.id + '" in the set');
         }
@@ -480,8 +479,7 @@
         length: DEFAULT_SESSION_LENGTH,
         practiceAll: true,
         theme: 'auto',
-        sound: true,
-        overview: true
+        sound: true
       },
       totals: { a: 0, c: 0, sessions: 0 }
     };
@@ -675,8 +673,6 @@
         : 'auto';
       /* Pre-sound exports have no such key and should come back audible. */
       state.settings.sound = raw.settings.sound !== false;
-      /* The overview on the Sets page is on unless it was switched off. */
-      state.settings.overview = raw.settings.overview !== false;
     }
 
     if (raw.totals && typeof raw.totals === 'object') {
@@ -2133,263 +2129,6 @@
     return 'question-trainer-progress-' + dayKey(ms) + '.json';
   }
 
-  /* ------------------------------------------------------------------
-   * The inbox and the overview
-   *
-   * The inbox is a set folder of its own, inbox/ at the top of the repository,
-   * apart from the question bank. Its questions are asked, not tested: there
-   * is no right answer, every answer counts as right, and what was picked,
-   * typed and noted is written to inbox/responses.json, where whoever wrote
-   * the questions (a person, a script or an agent) reads it back. The inbox
-   * has no mastery, review or archive. inbox/overview.json is the brief.
-   *
-   * Question types: "single" (one choice), "multiple" (any number of
-   * choices), "text" (a written answer) and "info" (nothing to choose: it is
-   * acknowledged). A question with choices and no type is "single"; one
-   * without choices is "text". "recommended" marks the suggested choice(s),
-   * and every type takes a note unless "note" is false.
-   * ------------------------------------------------------------------ */
-  var INBOX_TYPES = ['single', 'multiple', 'text', 'info'];
-  var RESPONSE_TEXT_MAX = 20000;
-
-  /* Figures: the single image/imageAlt/imageCaption fields of a quiz question,
-   * plus an "images" list of paths or { src, alt, caption } objects. */
-  function normalizeFigures(raw, id) {
-    var figures = [];
-    if (text(raw.image)) {
-      figures.push({ src: text(raw.image), alt: text(raw.imageAlt), caption: text(raw.imageCaption) });
-    }
-    if (raw.images == null) return figures;
-    if (!Array.isArray(raw.images)) throw new Error('question "' + id + '" "images" must be an array');
-    raw.images.forEach(function (value, i) {
-      var figure = typeof value === 'string' ? { src: text(value), alt: '', caption: '' }
-        : (value && typeof value === 'object' && !Array.isArray(value)
-          ? { src: text(value.src), alt: text(value.alt), caption: text(value.caption) }
-          : null);
-      if (!figure || !figure.src) {
-        throw new Error('question "' + id + '" image ' + (i + 1) + ' needs a "src"');
-      }
-      figures.push(figure);
-    });
-    return figures;
-  }
-
-  function normalizeInboxQuestion(raw, index) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-      throw new Error('question ' + (index + 1) + ' must be an object');
-    }
-    var id = text(raw.id);
-    if (!id) throw new Error('question ' + (index + 1) + ' needs a non-empty string "id"');
-    var prompt = text(raw.question);
-    if (!prompt) throw new Error('question "' + id + '" needs a non-empty "question"');
-
-    var hasChoices = Array.isArray(raw.choices) && raw.choices.length > 0;
-    var type = raw.type == null ? (hasChoices ? 'single' : 'text') : text(raw.type);
-    if (INBOX_TYPES.indexOf(type) < 0) {
-      throw new Error('question "' + id + '" "type" must be one of ' + INBOX_TYPES.join(', '));
-    }
-    var choices = [];
-    if (type === 'single' || type === 'multiple') {
-      if (!Array.isArray(raw.choices) || raw.choices.length < 2) {
-        throw new Error('question "' + id + '" needs at least two "choices"');
-      }
-      choices = raw.choices.map(function (choice, i) {
-        var label = text(choice);
-        if (!label) throw new Error('question "' + id + '" choice ' + (i + 1) + ' must be a non-empty string');
-        return label;
-      });
-    } else if (raw.choices != null) {
-      throw new Error('question "' + id + '" of type "' + type + '" takes no "choices"');
-    }
-
-    var recommended = [];
-    if (raw.recommended != null) {
-      var picks = Array.isArray(raw.recommended) ? raw.recommended : [raw.recommended];
-      picks.forEach(function (value) {
-        if (typeof value !== 'number' || Math.floor(value) !== value || value < 0 ||
-            value >= choices.length) {
-          throw new Error('question "' + id + '" "recommended" must be choice indexes ' +
-            'between 0 and ' + (choices.length - 1));
-        }
-        if (recommended.indexOf(value) < 0) recommended.push(value);
-      });
-      if (type === 'single' && recommended.length > 1) {
-        throw new Error('question "' + id + '" of type "single" recommends one choice at most');
-      }
-    }
-
-    return {
-      id: id,
-      type: type,
-      passage: text(raw.passage),
-      figures: normalizeFigures(raw, id),
-      question: prompt,
-      choices: choices,
-      recommended: recommended,
-      note: raw.note !== false,
-      placeholder: text(raw.placeholder),
-      explanation: text(raw.explanation)
-    };
-  }
-
-  function buildInboxSet(folder, entries) {
-    var built = buildSet(folder, entries, normalizeInboxQuestion);
-    if (built.set) built.set.inbox = true;
-    return built;
-  }
-
-  function cleanText(value) {
-    return typeof value === 'string' ? value.slice(0, RESPONSE_TEXT_MAX).trim() : '';
-  }
-
-  /* An answer as it is stored: the picked choice indexes (sorted, unique, in
-   * range), their labels so the file reads on its own, the written answer and
-   * the note. Anything else is dropped. Returns null for a non-object. */
-  function normalizeResponse(question, raw) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    var count = question && question.choices ? question.choices.length : 0;
-    var picks = [];
-    (Array.isArray(raw.choices) ? raw.choices : []).forEach(function (value) {
-      if (typeof value === 'number' && Math.floor(value) === value && value >= 0 &&
-          value < count && picks.indexOf(value) < 0) picks.push(value);
-    });
-    picks.sort(function (a, b) { return a - b; });
-    if (question && question.type === 'single') picks = picks.slice(0, 1);
-    var out = {
-      type: question ? question.type : '',
-      question: question ? question.question : '',
-      choices: picks,
-      labels: picks.map(function (i) { return question.choices[i]; }),
-      text: question && question.type === 'text' ? cleanText(raw.text) : '',
-      note: question && question.note === false ? '' : cleanText(raw.note),
-      at: typeof raw.at === 'string' ? raw.at : ''
-    };
-    return out;
-  }
-
-  /* Whether a draft can be sent: one pick for single, at least one for
-   * multiple, some text for text; an info card is always ready. */
-  function responseReady(question, draft) {
-    if (!question) return false;
-    draft = draft || {};
-    var picks = Array.isArray(draft.choices) ? draft.choices : [];
-    if (question.type === 'single') return picks.length === 1;
-    if (question.type === 'multiple') return picks.length >= 1;
-    if (question.type === 'text') return !!cleanText(draft.text);
-    return true;
-  }
-
-  /* The responses file as read from disk, reduced to { id: response } for the
-   * questions the set still has. A missing or broken file is no answers. */
-  function responsesFor(set, raw) {
-    var out = {};
-    var stored = raw && typeof raw === 'object' && raw.responses &&
-      typeof raw.responses === 'object' && !Array.isArray(raw.responses) ? raw.responses : {};
-    questionsOf(set).forEach(function (question) {
-      if (!Object.prototype.hasOwnProperty.call(stored, question.id)) return;
-      var response = normalizeResponse(question, stored[question.id]);
-      if (response) out[question.id] = response;
-    });
-    return out;
-  }
-
-  /* Totals for a card or the overview: questions, answered, waiting, and the
-   * questions still waiting in file order. */
-  function inboxStats(set, responses) {
-    var questions = questionsOf(set);
-    var waiting = questions.filter(function (question) {
-      return !(responses && responses[question.id]);
-    });
-    return {
-      total: questions.length,
-      answered: questions.length - waiting.length,
-      waiting: waiting.length,
-      waitingQuestions: waiting
-    };
-  }
-
-  /* Where an inbox walk starts: the named question, else the first one still
-   * waiting, else the first one. */
-  function inboxStart(set, responses, questionId) {
-    var questions = questionsOf(set);
-    var i;
-    for (i = 0; questionId && i < questions.length; i++) {
-      if (questions[i].id === questionId) return i;
-    }
-    for (i = 0; i < questions.length; i++) {
-      if (!(responses && responses[questions[i].id])) return i;
-    }
-    return 0;
-  }
-
-  /* After answering question `index`, the next one still waiting (wrapping
-   * round), or -1 when every question has an answer. */
-  function nextWaiting(set, responses, index) {
-    var questions = questionsOf(set);
-    for (var step = 1; step <= questions.length; step++) {
-      var i = (index + step) % questions.length;
-      if (!(responses && responses[questions[i].id])) return i;
-    }
-    return -1;
-  }
-
-  /* questions/overview.json: what the Sets page shows above the bank.
-   *   { "title": "...", "updated": "...", "sections": [
-   *       { "title": "Today", "text": "markdown", "items": ["...", { "text": "...", "done": true }] } ] }
-   * Throws with a message for a shape it cannot show. */
-  function normalizeOverview(raw) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-      throw new Error('the overview must be an object');
-    }
-    if (raw.sections != null && !Array.isArray(raw.sections)) {
-      throw new Error('the overview "sections" must be an array');
-    }
-    var sections = (raw.sections || []).map(function (section, i) {
-      if (!section || typeof section !== 'object' || Array.isArray(section)) {
-        throw new Error('overview section ' + (i + 1) + ' must be an object');
-      }
-      if (section.items != null && !Array.isArray(section.items)) {
-        throw new Error('overview section ' + (i + 1) + ' "items" must be an array');
-      }
-      var items = (section.items || []).map(function (item, j) {
-        if (typeof item === 'string') return { text: text(item), done: false, note: '' };
-        if (!item || typeof item !== 'object' || Array.isArray(item)) {
-          throw new Error('overview section ' + (i + 1) + ' item ' + (j + 1) +
-            ' must be a string or an object');
-        }
-        return { text: text(item.text), done: item.done === true, note: text(item.note) };
-      }).filter(function (item) { return item.text; });
-      return { title: text(section.title), text: text(section.text), items: items };
-    }).filter(function (section) {
-      return section.title || section.text || section.items.length;
-    });
-    return { title: text(raw.title), updated: text(raw.updated), sections: sections };
-  }
-
-  /* Inline marks for the light markdown of inbox passages and the overview:
-   * **bold**, *italic*, `code` and [label](url). Returns text runs for the
-   * app to escape; only http(s), mailto, obsidian (vault notes) and in-app
-   * "#/" links are kept. */
-  function inlineMarks(value) {
-    var source = typeof value === 'string' ? value : '';
-    var runs = [];
-    var pattern = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
-    var last = 0;
-    var match;
-    while ((match = pattern.exec(source))) {
-      if (match.index > last) runs.push({ kind: 'text', text: source.slice(last, match.index) });
-      if (match[1] != null) runs.push({ kind: 'code', text: match[1] });
-      else if (match[2] != null) runs.push({ kind: 'b', text: match[2] });
-      else if (match[3] != null) runs.push({ kind: 'i', text: match[3] });
-      else if (/^(?:https?:|mailto:|obsidian:|#\/)/i.test(match[5])) {
-        runs.push({ kind: 'a', text: match[4], href: match[5] });
-      } else runs.push({ kind: 'text', text: match[0] });
-      last = pattern.lastIndex;
-    }
-    if (last < source.length) runs.push({ kind: 'text', text: source.slice(last) });
-    return runs;
-  }
-
   return {
     MASTERY: MASTERY,
     SRS_INTERVALS_DAYS: SRS_INTERVALS_DAYS,
@@ -2411,16 +2150,6 @@
     normalizeFolder: normalizeFolder,
     normalizeUnit: normalizeUnit,
     buildSet: buildSet,
-    normalizeInboxQuestion: normalizeInboxQuestion,
-    buildInboxSet: buildInboxSet,
-    normalizeResponse: normalizeResponse,
-    responseReady: responseReady,
-    responsesFor: responsesFor,
-    inboxStats: inboxStats,
-    inboxStart: inboxStart,
-    nextWaiting: nextWaiting,
-    normalizeOverview: normalizeOverview,
-    inlineMarks: inlineMarks,
     unitsOf: unitsOf,
     unitOf: unitOf,
     questionsOf: questionsOf,

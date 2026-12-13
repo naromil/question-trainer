@@ -8,8 +8,6 @@ API so a session survives a browser-data wipe or a machine change:
 
     GET  /api/progress   stored JSON state, or 204 when none exists
     POST /api/progress   validate and atomically write a progress state
-    POST /api/responses  record or clear one answer of the inbox in
-                         inbox/responses.json
 
 Python standard library only. Run ``./qt`` or ``python3 serve.py``. The server
 stops itself after five minutes without requests (``--idle-timeout`` changes it).
@@ -18,7 +16,6 @@ stops itself after five minutes without requests (``--idle-timeout`` changes it)
 from __future__ import annotations
 
 import argparse
-import datetime
 import errno
 import json
 import os
@@ -35,10 +32,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 API_PATH = "/api/progress"
-RESPONSES_PATH = "/api/responses"
-RESPONSES_FILE = "responses.json"
-MAX_RESPONSE_BODY = 256 * 1024
-MAX_RESPONSE_TEXT = 20000
 APP_PATH = "/app/"
 MAX_BODY = 2 * 1024 * 1024
 STATE_APP = "question-trainer"
@@ -59,40 +52,6 @@ def is_progress_state(payload: object) -> bool:
         and type(payload.get("v")) is int
         and payload.get("v") == STATE_VERSION
     )
-
-
-
-def clean_response(raw: object) -> dict | None:
-    """One stored answer of an inbox question, reduced to known fields.
-
-    The app sends what it shows: the picked choice indexes and their labels,
-    the written answer, the note, and a copy of the question text and type so
-    the file reads on its own. Returns None when ``raw`` cannot be an answer.
-    """
-    if not isinstance(raw, dict):
-        return None
-    choices = raw.get("choices", [])
-    labels = raw.get("labels", [])
-    if not isinstance(choices, list) or not all(
-        type(value) is int and 0 <= value < 1000 for value in choices
-    ):
-        return None
-    if not isinstance(labels, list) or not all(isinstance(value, str) for value in labels):
-        return None
-    out: dict[str, object] = {
-        "type": raw.get("type") if isinstance(raw.get("type"), str) else "",
-        "question": raw.get("question") if isinstance(raw.get("question"), str) else "",
-        "choices": sorted(set(choices)),
-        "labels": [value[:MAX_RESPONSE_TEXT] for value in labels],
-    }
-    for key in ("text", "note"):
-        value = raw.get(key, "")
-        if not isinstance(value, str):
-            return None
-        out[key] = value[:MAX_RESPONSE_TEXT]
-    out["question"] = str(out["question"])[:MAX_RESPONSE_TEXT]
-    out["at"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-    return out
 
 
 def is_progress_bytes(body: bytes) -> bool:
@@ -116,8 +75,6 @@ class TrainerHandler(SimpleHTTPRequestHandler):
 
     progress_path: Path = ROOT / "progress" / "progress.json"
     progress_lock = threading.Lock()
-    inbox_path: Path = ROOT / "inbox"
-    responses_lock = threading.Lock()
 
     def __init__(self, *args: object, **kwargs: object) -> None:
         kwargs["directory"] = str(ROOT)
@@ -139,14 +96,6 @@ class TrainerHandler(SimpleHTTPRequestHandler):
 
     def _route(self) -> str:
         return urllib.parse.urlsplit(self.path).path
-
-    def translate_path(self, path: str) -> str:
-        """Serve /inbox/ from the inbox directory, which ``--inbox`` may move."""
-        route = urllib.parse.unquote(urllib.parse.urlsplit(path).path)
-        if route == "/inbox" or route.startswith("/inbox/"):
-            parts = [part for part in route.split("/")[2:] if part and part not in (".", "..")]
-            return str(self.inbox_path.joinpath(*parts))
-        return super().translate_path(path)
 
     def _unsafe_path(self) -> bool:
         path = urllib.parse.unquote(self._route())
@@ -273,7 +222,7 @@ class TrainerHandler(SimpleHTTPRequestHandler):
         else:
             self._send_json(500, {"error": error})
 
-    def _read_body(self, limit: int = MAX_BODY) -> bytes | None:
+    def _read_body(self) -> bytes | None:
         header = self.headers.get("Content-Length")
         if header is None:
             self._send_json(400, {"error": "Content-Length is required"})
@@ -286,9 +235,9 @@ class TrainerHandler(SimpleHTTPRequestHandler):
         if length < 0:
             self._send_json(400, {"error": "invalid Content-Length"})
             return None
-        if length > limit:
+        if length > MAX_BODY:
             self.close_connection = True
-            self._send_json(413, {"error": f"body is larger than {limit // 1024} KiB"})
+            self._send_json(413, {"error": "progress body is larger than 2 MiB"})
             return None
         body = self.rfile.read(length)
         if len(body) != length:
@@ -407,84 +356,6 @@ class TrainerHandler(SimpleHTTPRequestHandler):
         else:
             self._send_bytes(204, b"", "application/json; charset=utf-8")
 
-    def _post_response(self) -> None:
-        """Record or clear one answer in ``<inbox>/responses.json``.
-
-        Only that one file is written, and only when the inbox has an
-        index.json. The body is ``{"id": question id, "response": {...}}``;
-        ``"response": null`` removes the answer. Other answers in the file,
-        including ones an agent edited by hand, are kept as they are.
-        """
-        if not (self.inbox_path / "index.json").is_file():
-            self._send_json(404, {"error": "there is no inbox (no inbox/index.json)"})
-            return
-        body = self._read_body(MAX_RESPONSE_BODY)
-        if body is None:
-            return
-        try:
-            payload = json.loads(body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self._send_json(400, {"error": "body must be JSON"})
-            return
-        question_id = payload.get("id") if isinstance(payload, dict) else None
-        if not isinstance(question_id, str) or not question_id.strip() or len(question_id) > 200:
-            self._send_json(400, {"error": "body needs a question \"id\""})
-            return
-        assert isinstance(payload, dict)
-        response = None
-        if payload.get("response") is not None:
-            response = clean_response(payload.get("response"))
-            if response is None:
-                self._send_json(400, {"error": "invalid \"response\""})
-                return
-        path = self.inbox_path / RESPONSES_FILE
-        try:
-            with self.responses_lock:
-                try:
-                    stored = json.loads(path.read_text(encoding="utf-8"))
-                except FileNotFoundError:
-                    stored = {}
-                except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-                    # Never write over a file someone else broke by hand.
-                    self._send_json(409, {"error": f"inbox/{RESPONSES_FILE} is not valid JSON"})
-                    return
-                if not isinstance(stored, dict):
-                    stored = {}
-                answers = stored.get("responses")
-                if not isinstance(answers, dict):
-                    answers = {}
-                if response is None:
-                    answers.pop(question_id, None)
-                else:
-                    answers[question_id] = response
-                stored["responses"] = answers
-                stored["updated"] = datetime.datetime.now(datetime.timezone.utc).isoformat(
-                    timespec="seconds"
-                )
-                self._write_json_atomic(path, stored)
-        except OSError as exc:
-            self._send_json(500, {"error": f"could not write responses: {exc}"})
-            return
-        self._send_json(200, {"id": question_id, "response": response})
-
-    @staticmethod
-    def _write_json_atomic(path: Path, payload: object) -> None:
-        descriptor, temporary = tempfile.mkstemp(
-            prefix=path.name + ".", suffix=".tmp", dir=str(path.parent)
-        )
-        try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle, ensure_ascii=False, indent=2)
-                handle.write("\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(temporary, path)
-        finally:
-            try:
-                os.unlink(temporary)
-            except FileNotFoundError:
-                pass
-
     def _reject_static_path(self) -> bool:
         """Answer unsafe, hidden, and private paths before static serving."""
         if self._unsafe_path():
@@ -504,9 +375,6 @@ class TrainerHandler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self) -> None:  # noqa: N802 - stdlib naming
-        if self._route() == RESPONSES_PATH:
-            self._post_response()
-            return
         if self._route() != API_PATH:
             self._send_json(404, {"error": "not found"})
             return
@@ -533,12 +401,6 @@ def parse_args() -> argparse.Namespace:
         "--progress",
         default="progress/progress.json",
         help="progress state path (default progress/progress.json, relative to the repo)",
-    )
-    parser.add_argument(
-        "--inbox",
-        default="inbox",
-        help="inbox directory served at /inbox/ and written by /api/responses "
-        "(default inbox, relative to the repo)",
     )
     parser.add_argument("--no-open", action="store_true", help="do not open a browser")
     parser.add_argument(
@@ -609,10 +471,6 @@ def main() -> int:
     if not progress_path.is_absolute():
         progress_path = (ROOT / progress_path).resolve()
     TrainerHandler.progress_path = progress_path
-    inbox_path = Path(args.inbox).expanduser()
-    if not inbox_path.is_absolute():
-        inbox_path = (ROOT / inbox_path).resolve()
-    TrainerHandler.inbox_path = inbox_path
 
     try:
         server = TrainerServer((args.host, args.port), TrainerHandler)

@@ -28,20 +28,11 @@
    * question order, cursor and per-answer reward, and dies with the tab. */
   var SESSION_KEY = 'questiontrainer.session.v1';
   var BANK_URL = '../questions/index.json';
-  var INBOX_URL = '../inbox/';
-  var INBOX_IMAGE_BASE = new URL(INBOX_URL, location.href).href;
   /* Bare image paths are relative to the questions/ directory, not to the
    * page or to the set file, so an archived copy resolves the same way. */
   var IMAGE_BASE = new URL('.', new URL(BANK_URL, location.href)).href;
   var SOURCE_SETS = [];
   var LOAD_ERRORS = [];
-  /* The inbox (inbox/index.json at the top of the repository): asked, not
-   * graded. At most one set, and its answers from inbox/responses.json. */
-  var INBOX_SETS = [];
-  var INBOX_RESPONSES = {};
-  var INBOX_KEY = 'questiontrainer.responses.v1';
-  /* inbox/overview.json, normalised; null when there is none. */
-  var OVERVIEW = null;
   var LOCAL_STATE_PRESENT = false;
   var PERSISTENCE_MODE = 'browser';
   var PROGRESS_PATH = '';
@@ -664,15 +655,13 @@
 
   /* Read one set directory: its index.json, then every unit it lists. A bad
    * unit is reported and dropped; a bad directory index drops the whole set. */
-  async function loadFolder(name, indexUrl, build, given) {
+  async function loadFolder(name, indexUrl) {
     var folderUrl = new URL(name + '/', indexUrl);
-    var descriptor = given;
-    if (!descriptor) {
-      try {
-        descriptor = await fetchJSON(new URL('index.json', folderUrl));
-      } catch (err) {
-        return { set: null, errors: [name + '/index.json: ' + err.message] };
-      }
+    var descriptor;
+    try {
+      descriptor = await fetchJSON(new URL('index.json', folderUrl));
+    } catch (err) {
+      return { set: null, errors: [name + '/index.json: ' + err.message] };
     }
 
     var folder;
@@ -685,14 +674,13 @@
     var entries = await Promise.all(folder.units.map(function (file) {
       return fetchUnit(name, file, folderUrl);
     }));
-    var built = (build || C.buildSet)(folder, entries);
+    var built = C.buildSet(folder, entries);
     return { set: built.set, errors: built.errors };
   }
 
   async function loadBank() {
     SOURCE_SETS = [];
     LOAD_ERRORS = [];
-    await Promise.all([loadInbox(), loadOverview()]);
     var indexUrl = new URL(BANK_URL, location.href);
     var index;
     try {
@@ -738,79 +726,6 @@
       }
       seen[result.set.id] = true;
       SOURCE_SETS.push(result.set);
-    });
-  }
-
-  /* The inbox lives apart from the bank, in inbox/ at the top of the
-   * repository: index.json names its unit files like a set folder does (the
-   * title and id may be left out), responses.json holds the answers and
-   * overview.json the brief. Every file is optional; a missing one is quiet. */
-  async function fetchOptional(url) {
-    var response = await fetch(url, { cache: 'no-store' });
-    if (response.status === 404) return null;
-    if (!response.ok) throw new Error('HTTP ' + response.status);
-    var text = await response.text();
-    try {
-      return JSON.parse(text);
-    } catch (err) {
-      throw new Error('invalid JSON: ' + err.message);
-    }
-  }
-
-  async function loadInbox() {
-    INBOX_SETS = [];
-    INBOX_RESPONSES = {};
-    var base = new URL(INBOX_URL, location.href);
-    var descriptor;
-    try {
-      descriptor = await fetchOptional(new URL('index.json', base));
-    } catch (err) {
-      LOAD_ERRORS.push('inbox/index.json: ' + err.message);
-      return;
-    }
-    if (!descriptor) return;
-    if (descriptor && typeof descriptor === 'object' && !Array.isArray(descriptor) &&
-        !descriptor.title) descriptor.title = 'Inbox';
-    var stored = {};
-    try {
-      stored = (await fetchOptional(new URL('responses.json', base))) || {};
-    } catch (err) {
-      LOAD_ERRORS.push('inbox/responses.json: ' + err.message);
-    }
-    var result = await loadFolder('inbox', new URL('../', base), C.buildInboxSet, descriptor);
-    LOAD_ERRORS = LOAD_ERRORS.concat(result.errors);
-    if (!result.set) return;
-    INBOX_SETS.push(result.set);
-    INBOX_RESPONSES[result.set.id] = C.responsesFor(result.set, stored);
-  }
-
-  async function loadOverview() {
-    OVERVIEW = null;
-    try {
-      var raw = await fetchOptional(new URL('overview.json', new URL(INBOX_URL, location.href)));
-      if (raw) OVERVIEW = C.normalizeOverview(raw);
-    } catch (err) {
-      LOAD_ERRORS.push('inbox/overview.json: ' + err.message);
-    }
-  }
-
-  /* Without the server (plain static hosting or file://) answers stay in this
-   * browser; they are laid over whatever responses.json the bank holds. */
-  function readLocalResponses() {
-    try {
-      var raw = JSON.parse(localStorage.getItem(INBOX_KEY) || '{}');
-      return raw && typeof raw === 'object' ? raw : {};
-    } catch (err) {
-      return {};
-    }
-  }
-
-  function overlayLocalResponses() {
-    if (PERSISTENCE_MODE === 'disk') return;
-    var local = readLocalResponses();
-    INBOX_SETS.forEach(function (set) {
-      var mine = C.responsesFor(set, { responses: local[set.id] || {} });
-      Object.keys(mine).forEach(function (id) { INBOX_RESPONSES[set.id][id] = mine[id]; });
     });
   }
 
@@ -894,8 +809,6 @@
       active = homeOf(route.params.get('set') || '').route;
     } else if (path === '/search') {
       active = searchHome(route.params.get('archived') === '1').route;
-    } else if (path === '/inbox' || path === '/overview') {
-      active = '/';
     }
     $$('#nav a').forEach(function (link) {
       if (link.getAttribute('data-route') === active) link.setAttribute('aria-current', 'page');
@@ -1013,8 +926,6 @@
     else if (route.path === '/practice') renderPractice(route.params);
     else if (route.path === '/browse') renderBrowse(route.params);
     else if (route.path === '/search') renderSearch(route.params);
-    else if (route.path === '/inbox') renderInbox(route.params);
-    else if (route.path === '/overview') renderOverview();
     else renderHome(route.params);
     if (routeChanged) {
       appEl.classList.remove('view-in');
@@ -1230,7 +1141,7 @@
     var due = dueNow(now);
     var rows = active.map(function (set) { return C.setStats(state, set, now); });
 
-    var html = overviewStripHTML() + '<div class="hero">' +
+    var html = '<div class="hero">' +
       '<div class="card"><h1>Question Trainer</h1>' +
       '<p class="muted">Pick one question set and work through it. A set is a folder of one ' +
       'or more units; practice it whole or one unit at a time. Every session stays inside ' +
@@ -1245,7 +1156,6 @@
         '<div class="stat"><b>' + due.total + '</b><span>due for review' +
           archivedDueNote(due) + '</span></div>' +
       '</div></div></div>';
-    if (!overviewOn()) html += inboxCardsHTML();
 
     if (rows.length) {
       var sorts = [
@@ -3056,14 +2966,6 @@
         'sparks from the tick, counts the new mastery up and chimes a note longer once a ' +
         'streak is running; the clock pauses while you read the feedback either way)' +
         '</span></span></label>' +
-      '<h2 class="section-label" style="margin-top:1.1rem">Sets page</h2>' +
-      '<label class="field check"><input type="checkbox" id="s-overview"' +
-        (state.settings.overview !== false ? ' checked' : '') + '>' +
-        '<span class="field-text">Show the overview strip at the top of the Sets page ' +
-        '<span class="muted small">(what is waiting in the inbox and in ' +
-        '<code>inbox/overview.json</code>, and the way to the Overview page; with it ' +
-        'off, the inbox is listed as a card)' +
-        '</span></span></label>' +
       '</div>' +
       '<div class="card"><h2>Question data</h2>' +
       '<p class="small muted">Loaded <b>' + SOURCE_SETS.length + '</b> ' +
@@ -3109,10 +3011,6 @@
       /* Switching it on chimes once, so the setting proves itself with the same
        * reward a first-time correct earns. */
       if (state.settings.sound) playVerdict({ correct: true, coin: 'new', streak: 0 });
-    });
-    $('#s-overview').addEventListener('change', function (event) {
-      state.settings.overview = event.target.checked;
-      saveState();
     });
     var repair = document.getElementById('repair-progress');
     if (repair) repair.addEventListener('click', function () {
@@ -3294,36 +3192,6 @@
       '<p class="small muted">A broken unit file is skipped and reported in the banner with ' +
       'its folder and file name; the rest of the set still loads. Duplicate or missing set ' +
       'ids are reported too.</p></div>' +
-      '<div class="card"><h2>The inbox and the overview</h2>' +
-      '<p>The <code>inbox/</code> folder at the top of the repository, apart from ' +
-      '<code>questions/</code>, holds questions asked of you, with no right answer. ' +
-      '<code>inbox/index.json</code> lists its unit files like a set index (<code>title</code> ' +
-      'and <code>id</code> may be left out); every answer counts as right and is written ' +
-      'to <code>inbox/responses.json</code>.</p>' +
-      '<table><thead><tr><th scope="col">Field</th><th scope="col"></th>' +
-      '<th scope="col">Meaning</th></tr></thead><tbody>' +
-      '<tr><td><code>type</code></td><td>optional</td><td><code>single</code>, ' +
-        '<code>multiple</code>, <code>text</code> or <code>info</code>. Defaults to ' +
-        '<code>single</code> with choices and <code>text</code> without.</td></tr>' +
-      '<tr><td><code>choices</code></td><td>single, multiple</td><td>Two or more choice ' +
-        'strings; there is no <code>answer</code>.</td></tr>' +
-      '<tr><td><code>recommended</code></td><td>optional</td><td>The suggested choice ' +
-        'index, or a list of them for <code>multiple</code>.</td></tr>' +
-      '<tr><td><code>note</code></td><td>optional</td><td><code>false</code> hides the ' +
-        'note field.</td></tr>' +
-      '<tr><td><code>placeholder</code></td><td>optional</td><td>Hint text of the answer ' +
-        'box.</td></tr>' +
-      '<tr><td><code>images</code></td><td>optional</td><td>A list of paths or ' +
-        '<code>{ src, alt, caption }</code>, after <code>image</code>.</td></tr>' +
-      '<tr><td><code>passage</code>, <code>explanation</code></td><td>optional</td><td>Light ' +
-        'markdown: headings, lists, quotes, code, bold, italic and links.</td></tr>' +
-      '</tbody></table>' +
-      '<p><code>inbox/overview.json</code> (optional) is the brief at the top of the ' +
-      '<a href="#/overview">Overview</a> page, above every inbox question: ' +
-      '<code>{ "title", "updated", "sections": [{ "title", "text", "items" }] }</code>, an ' +
-      'item being a string or <code>{ "text", "done", "note" }</code>. The Sets page shows ' +
-      'only a strip with the counts, which Settings can turn off. The full reference is in ' +
-      '<code>questions/README.md</code>.</p></div>' +
       '<div class="card"><h2>Running it</h2>' +
       '<p>Start the trainer from the repository root:</p>' +
       '<pre class="code">./qt' + '\n' +
@@ -3607,712 +3475,12 @@
     }
   });
 
-  /* ------------------------------------------------------------ light markdown */
-  /* Inbox passages, explanations and the overview take a little markdown:
-   * #–### headings, - or * or • bullets, 1. numbered lists, > quotes, ```
-   * code blocks, and **bold**, *italic*, `code`, [label](url) inline. Quiz
-   * sets keep richTextHTML, so their passages render exactly as before. */
-  function inlineHTML(value) {
-    return C.inlineMarks(value).map(function (run) {
-      if (run.kind === 'b') return '<strong>' + esc(run.text) + '</strong>';
-      if (run.kind === 'i') return '<em>' + esc(run.text) + '</em>';
-      if (run.kind === 'code') return '<code>' + esc(run.text) + '</code>';
-      if (run.kind === 'a') {
-        var outside = /^https?:/i.test(run.href);
-        return '<a href="' + esc(run.href) + '"' +
-          (outside ? ' target="_blank" rel="noopener noreferrer"' : '') + '>' +
-          esc(run.text) + '</a>';
-      }
-      return esc(run.text);
-    }).join('');
-  }
-
-  function markdownHTML(value) {
-    if (!value) return '';
-    var html = '';
-    var list = null;
-    var para = [];
-    var quote = [];
-    var code = null;
-    function flushPara() {
-      if (para.length) html += '<p>' + inlineHTML(para.join(' ')) + '</p>';
-      para = [];
-    }
-    function flushList() {
-      if (list) html += '</' + list + '>';
-      list = null;
-    }
-    function flushQuote() {
-      if (quote.length) html += '<blockquote>' + inlineHTML(quote.join(' ')) + '</blockquote>';
-      quote = [];
-    }
-    function flushAll() { flushPara(); flushList(); flushQuote(); }
-    value.split('\n').forEach(function (raw) {
-      if (code !== null) {
-        if (/^\s*```/.test(raw)) {
-          html += '<pre><code>' + esc(code.join('\n')) + '</code></pre>';
-          code = null;
-        } else code.push(raw);
-        return;
-      }
-      var line = raw.trim();
-      if (/^```/.test(line)) { flushAll(); code = []; return; }
-      if (!line) { flushAll(); return; }
-      var heading = /^(#{1,3})\s+(.*)$/.exec(line);
-      if (heading) {
-        flushAll();
-        html += '<h' + (heading[1].length + 2) + ' class="md-h">' + inlineHTML(heading[2]) +
-          '</h' + (heading[1].length + 2) + '>';
-        return;
-      }
-      var bullet = /^(?:[-*•‣▪])\s+(.*)$/.exec(line);
-      var number = /^\d+[.)]\s+(.*)$/.exec(line);
-      if (bullet || number) {
-        flushPara(); flushQuote();
-        var kind = bullet ? 'ul' : 'ol';
-        if (list !== kind) { flushList(); html += '<' + kind + '>'; list = kind; }
-        html += '<li>' + inlineHTML((bullet || number)[1]) + '</li>';
-        return;
-      }
-      var quoted = /^>\s?(.*)$/.exec(line);
-      if (quoted) { flushPara(); flushList(); quote.push(quoted[1]); return; }
-      flushList(); flushQuote();
-      para.push(line);
-    });
-    if (code !== null) html += '<pre><code>' + esc(code.join('\n')) + '</code></pre>';
-    flushAll();
-    return html;
-  }
-
-  /* ------------------------------------------------------------ overview */
-  function overviewOn() {
-    return state.settings.overview !== false;
-  }
-
-  function inboxHref(setId, questionId) {
-    var params = new URLSearchParams();
-    params.set('set', setId);
-    if (questionId) params.set('q', questionId);
-    return '#/inbox?' + params.toString();
-  }
-
-  function todayHeading() {
-    try {
-      return new Date().toLocaleDateString(undefined,
-        { weekday: 'long', day: 'numeric', month: 'long' });
-    } catch (err) {
-      return fmtDate(Date.now());
-    }
-  }
-
-  /* Everything the overview has to say, counted: for the strip on the Sets
-   * page and the head of the Overview page. */
-  function overviewCounts() {
-    var counts = { answer: 0, read: 0, answered: 0, items: 0, sets: [] };
-    INBOX_SETS.forEach(function (set) {
-      var stats = C.inboxStats(set, INBOX_RESPONSES[set.id]);
-      stats.waitingQuestions.forEach(function (question) {
-        if (question.type === 'info') counts.read++;
-        else counts.answer++;
-      });
-      counts.answered += stats.answered;
-      if (stats.waiting) counts.sets.push({ set: set, waiting: stats.waiting });
-    });
-    (OVERVIEW ? OVERVIEW.sections : []).forEach(function (section) {
-      section.items.forEach(function (item) { if (!item.done) counts.items++; });
-    });
-    return counts;
-  }
-
-  function overviewTitle() {
-    return (OVERVIEW && OVERVIEW.title) || todayHeading();
-  }
-
-  /* Where "Answer" goes: the first inbox set with a question waiting. */
-  function firstWaitingHref(counts) {
-    return counts.sets.length ? inboxHref(counts.sets[0].set.id) : '';
-  }
-
-  /* The Sets page carries only a strip: the overview's title, what is
-   * waiting, and the way in. Nothing to show, nothing drawn. */
-  function overviewStripHTML() {
-    if (!overviewOn() || (!OVERVIEW && !INBOX_SETS.length)) return '';
-    var counts = overviewCounts();
-    var chips = [];
-    if (counts.answer) chips.push('<span class="ov-chip ov-chip-ask"><b>' + counts.answer +
-      '</b> to answer</span>');
-    if (counts.read) chips.push('<span class="ov-chip"><b>' + counts.read + '</b> to read</span>');
-    (OVERVIEW ? OVERVIEW.sections : []).forEach(function (section) {
-      var open = section.items.filter(function (item) { return !item.done; }).length;
-      if (section.title && open) chips.push('<span class="ov-chip"><b>' + open + '</b> ' +
-        esc(section.title.toLowerCase()) + '</span>');
-    });
-    if (!chips.length) chips.push('<span class="muted">Nothing waiting</span>');
-    var answerHref = firstWaitingHref(counts);
-    return '<section class="card ov-strip" aria-label="Overview">' +
-      '<a class="ov-strip-main" href="#/overview">' +
-        '<span class="ov-strip-title">' + esc(overviewTitle()) + '</span>' +
-        '<span class="ov-chips">' + chips.join('') + '</span>' +
-      '</a>' +
-      '<span class="row ov-strip-actions">' +
-        (counts.answer && answerHref ? '<a class="btn btn-primary btn-sm" href="' +
-          esc(answerHref) + '">Answer ' + counts.answer + '</a>' : '') +
-        '<a class="btn btn-sm" href="#/overview">Open overview</a>' +
-      '</span></section>';
-  }
-
-  function overviewSectionHTML(section, i) {
-    return '<section class="ov-section" style="--i:' + i + '">' +
-      (section.title ? '<h2 class="section-label">' + esc(section.title) + '</h2>' : '') +
-      (section.text ? '<div class="md">' + markdownHTML(section.text) + '</div>' : '') +
-      (section.items.length ? '<ul class="ov-items">' + section.items.map(function (item) {
-        return '<li class="' + (item.done ? 'done' : '') + '">' +
-          '<span class="ov-mark" aria-hidden="true"></span>' +
-          '<span class="ov-text">' + (item.done ? '<span class="sr-only">Done: </span>' : '') +
-            inlineHTML(item.text) +
-            (item.note ? '<span class="ov-note">' + inlineHTML(item.note) + '</span>' : '') +
-          '</span></li>';
-      }).join('') + '</ul>' : '') +
-      '</section>';
-  }
-
-  function responseSummaryHTML(question, response) {
-    if (!response) return '';
-    var answer = [response.labels.join(', '), response.text].filter(Boolean).map(esc).join(' · ');
-    return '<span class="ov-answer">' + (answer ||
-      (question.type === 'info' ? 'Read' : 'Answered')) +
-      (response.note ? ' <span class="muted">— ' + esc(response.note) + '</span>' : '') +
-      '</span>';
-  }
-
-  /* One inbox set on the Overview page: a block per unit, every question in
-   * it, waiting ones marked and answered ones with what you said. */
-  function inboxSetBlocksHTML(set, first) {
-    var responses = INBOX_RESPONSES[set.id] || {};
-    return set.units.map(function (unit, k) {
-      var questions = unit.questions;
-      var waiting = questions.filter(function (question) { return !responses[question.id]; });
-      if (!questions.length) return '';
-      return '<section class="card ov-block" style="--i:' + (first + k) + '">' +
-        '<div class="ov-block-head"><h2>' + esc(unit.title) +
-          (INBOX_SETS.length > 1 ? ' <span class="muted small">· ' + esc(set.title) + '</span>' : '') +
-          '</h2><span class="ov-count">' + (waiting.length
-            ? waiting.length + ' waiting' : 'all done') + '</span></div>' +
-        (unit.description ? '<p class="muted small">' + esc(unit.description) + '</p>' : '') +
-        '<ul class="ov-qs">' + questions.map(function (question) {
-          var response = responses[question.id];
-          return '<li class="' + (response ? 'done' : 'waiting') + '">' +
-            '<span class="ov-mark" aria-hidden="true"></span>' +
-            '<span class="ov-q">' +
-              '<a href="' + esc(inboxHref(set.id, question.id)) + '">' +
-                (response ? '<span class="sr-only">Done: </span>' : '') +
-                esc(question.question) + '</a>' +
-              ' <span class="tag type-tag">' + TYPE_LABEL[question.type] + '</span>' +
-              responseSummaryHTML(question, response) +
-            '</span></li>';
-        }).join('') + '</ul>' +
-        (waiting.length ? '<p class="row"><a class="btn btn-primary btn-sm" href="' +
-          esc(inboxHref(set.id, waiting[0].id)) + '">' +
-          (waiting.every(function (q) { return q.type === 'info'; }) ? 'Read ' : 'Answer ') +
-          waiting.length + '</a></p>' : '') +
-        '</section>';
-    }).join('');
-  }
-
-  /* #/overview: the whole overview file and every inbox question. */
-  function renderOverview() {
-    var title = overviewTitle();
-    setPageTitle([title, 'Overview']);
-    var counts = overviewCounts();
-    var sections = OVERVIEW ? OVERVIEW.sections : [];
-    var answerHref = firstWaitingHref(counts);
-    var summary = [];
-    if (counts.answer) summary.push(plural(counts.answer, 'question') + ' to answer');
-    if (counts.read) summary.push(counts.read + ' to read');
-    if (counts.answered) summary.push(counts.answered + ' done');
-
-    var html = '<div class="overview-view">' +
-      '<div class="prac-head">' +
-        '<a class="btn btn-ghost btn-sm" href="#/">← Sets</a>' +
-        '<h1 class="head-title">' + esc(title) + '</h1>' +
-        '<div class="prac-tools">' +
-          (OVERVIEW && OVERVIEW.updated
-            ? '<span class="pill" title="When inbox/overview.json was written">Updated ' +
-              esc(OVERVIEW.updated) + '</span>' : '') +
-        '</div>' +
-      '</div>';
-    if (!overviewOn()) {
-      html += '<div class="card"><p class="muted">The overview is turned off in ' +
-        '<a href="#/settings">Settings</a>; this page still works.</p></div>';
-    }
-    if (sections.length) {
-      html += '<section class="card overview" aria-label="Brief"><div class="ov-grid">' +
-        sections.map(overviewSectionHTML).join('') + '</div></section>';
-    }
-    if (INBOX_SETS.length) {
-      html += '<div class="ov-inbox-head"><h2>Inbox</h2>' +
-        (summary.length ? '<span class="muted">' + summary.join(' · ') + '</span>' : '') +
-        (counts.answer && answerHref ? '<a class="btn btn-primary btn-sm" href="' +
-          esc(answerHref) + '">Answer all</a>' : '') + '</div>';
-      var first = sections.length;
-      html += '<div class="ov-blocks">' + INBOX_SETS.map(function (set) {
-        var out = inboxSetBlocksHTML(set, first);
-        first += set.units.length;
-        return out;
-      }).join('') + '</div>';
-    }
-    if (!sections.length && !INBOX_SETS.length) {
-      html += '<div class="card"><h2>Nothing here</h2><p class="muted">Write ' +
-        '<code>inbox/overview.json</code> or <code>inbox/index.json</code> with a unit of ' +
-        'questions; the <a href="#/format">format page</a> ' +
-        'shows how.</p></div>';
-    }
-    appEl.innerHTML = html + '</div>';
-  }
-
-  /* With the overview off, inbox sets are still reachable: one card each,
-   * above the quiz sets. */
-  function inboxCardsHTML() {
-    if (!INBOX_SETS.length) return '';
-    return '<section class="set-list inbox-list"><h2>Inbox</h2><div class="sets">' +
-      INBOX_SETS.map(function (set) {
-        var stats = C.inboxStats(set, INBOX_RESPONSES[set.id]);
-        return '<article class="card inbox-card">' +
-          '<div class="inbox-card-text"><h3>' + esc(set.title) + '</h3>' +
-            (set.description ? '<p class="muted small">' + esc(set.description) + '</p>' : '') +
-            '<p class="small">' + (stats.waiting ? '<b>' + stats.waiting + ' waiting</b> · ' : '') +
-              plural(stats.answered, 'answer') + ' on file</p></div>' +
-          '<div class="row">' +
-            (stats.waiting ? '<a class="btn btn-primary btn-sm" href="' +
-              esc(inboxHref(set.id)) + '">Answer</a>' : '') +
-            (stats.answered ? '<a class="btn btn-sm" href="' +
-              esc(inboxHref(set.id, C.questionsOf(set)[0].id)) + '">Your answers</a>' : '') +
-          '</div></article>';
-      }).join('') + '</div></section>';
-  }
-
-  /* ------------------------------------------------------------ inbox */
-  /* One inbox set on screen at a time: the question index, the draft being
-   * written, and whether the question on screen was just sent. */
-  var inbox = null;
-
-  function inboxBack() {
-    return overviewOn() ? { href: '#/overview', label: 'Overview' } : { href: '#/', label: 'Sets' };
-  }
-
-  function inboxSet(setId) {
-    if (!setId) return INBOX_SETS[0] || null;
-    for (var i = 0; i < INBOX_SETS.length; i++) {
-      if (INBOX_SETS[i].id === setId) return INBOX_SETS[i];
-    }
-    return null;
-  }
-
-  function draftFor(set, question) {
-    var saved = (INBOX_RESPONSES[set.id] || {})[question.id];
-    return {
-      choices: saved ? saved.choices.slice() : [],
-      text: saved ? saved.text : '',
-      note: saved ? saved.note : ''
-    };
-  }
-
-  function openInboxQuestion(index) {
-    var question = C.questionsOf(inbox.set)[index];
-    inbox.index = index;
-    inbox.draft = draftFor(inbox.set, question);
-    inbox.sent = false;
-    inbox.error = '';
-  }
-
-  function renderInbox(params) {
-    var set = inboxSet(params.get('set') || '');
-    if (!set) {
-      setPageTitle(['Inbox']);
-      appEl.innerHTML = '<div class="card"><h1>No inbox</h1>' +
-        '<p class="muted">There is no <code>inbox/index.json</code>, or it could not be ' +
-        'read.</p>' +
-        '<p><a class="btn" href="#/">← Sets</a></p></div>';
-      return;
-    }
-    var questions = C.questionsOf(set);
-    var wanted = params.get('q') || '';
-    if (!inbox || inbox.set !== set) {
-      inbox = { set: set, index: 0, draft: null, sent: false, error: '', done: false };
-      openInboxQuestion(C.inboxStart(set, INBOX_RESPONSES[set.id], wanted));
-    } else if (wanted && questions[inbox.index].id !== wanted) {
-      inbox.done = false;
-      openInboxQuestion(C.inboxStart(set, INBOX_RESPONSES[set.id], wanted));
-    }
-    if (inbox.done) { renderInboxDone(); return; }
-
-    setPageTitle([set.title, 'Inbox']);
-    appEl.innerHTML =
-      '<div class="practice-view inbox-view" id="practice-view">' +
-        '<div class="prac-head">' +
-          '<a class="btn btn-ghost btn-sm" href="' + inboxBack().href + '">← ' +
-            inboxBack().label + '</a>' +
-          '<h1 class="head-title">' + esc(set.title) +
-            ' <span class="muted small head-mode">· Answer</span></h1>' +
-          '<div class="prac-tools">' +
-            '<span class="pill" id="inbox-waiting"></span>' +
-            '<span class="pill sound-pill" id="sound-pill"' +
-              (state.settings.sound ? ' hidden' : '') + '>Muted</span>' +
-          '</div>' +
-        '</div>' +
-        '<div class="dots" id="dots"></div>' +
-        '<div class="card" id="qcard"></div>' +
-      '</div>';
-    showInboxQuestion(false);
-  }
-
-  function paintInboxStatus() {
-    var set = inbox.set;
-    var responses = INBOX_RESPONSES[set.id] || {};
-    var stats = C.inboxStats(set, responses);
-    var pill = document.getElementById('inbox-waiting');
-    if (pill) pill.textContent = stats.waiting ? stats.waiting + ' waiting' : 'All answered';
-    var dots = document.getElementById('dots');
-    if (!dots) return;
-    dots.innerHTML = C.questionsOf(set).map(function (question, i) {
-      var answered = !!responses[question.id];
-      var cls = answered ? 'correct' : (i === inbox.index ? 'current' : '');
-      if (i === inbox.index) cls += ' here';
-      return '<a class="dot ' + cls + '" href="' + esc(inboxHref(set.id, question.id)) +
-        '" title="' + esc((i + 1) + ' · ' + (answered ? 'answered' : 'waiting') + ' · ' +
-          question.question.slice(0, 60)) + '"' +
-        (i === inbox.index ? ' aria-current="step"' : '') + '><span class="sr-only">Question ' +
-        (i + 1) + (answered ? ', answered' : '') + '</span></a>';
-    }).join('');
-  }
-
-  function inboxFiguresHTML(question) {
-    return question.figures.map(function (figure) {
-      var src = C.resolveImage(figure.src, INBOX_IMAGE_BASE);
-      if (!src) return '';
-      return '<figure class="q-figure">' +
-        '<img class="q-figure-img" src="' + esc(src) + '" alt="' + esc(figure.alt) +
-          '" loading="lazy" decoding="async">' +
-        '<div class="figure-error">Image could not be loaded.</div>' +
-        (figure.caption ? '<figcaption>' + esc(figure.caption) + '</figcaption>' : '') +
-        '</figure>';
-    }).join('');
-  }
-
-  var TYPE_LABEL = { single: 'Pick one', multiple: 'Pick any', text: 'Write', info: 'Read' };
-
-  function inboxChoiceRow(question, i) {
-    var picked = inbox.draft.choices.indexOf(i) >= 0;
-    var cls = 'choice-row';
-    if (inbox.sent) cls += picked ? ' is-correct' : ' dimmed';
-    else cls += ' live' + (picked ? ' selected' : '');
-    var recommended = question.recommended.indexOf(i) >= 0;
-    return '<div class="' + cls + '">' +
-      '<button type="button" class="choice" role="' +
-        (question.type === 'multiple' ? 'checkbox' : 'radio') + '" aria-checked="' + picked +
-        '" data-i="' + i + '"' + (inbox.sent ? ' disabled' : '') + '>' +
-        '<span class="letter">' + letterFor(i) + '</span>' +
-        '<span class="choice-text">' + esc(question.choices[i]) +
-          (recommended ? ' <span class="rec-tag">Recommended</span>' : '') + '</span></button>' +
-      '<span class="choice-flag" aria-hidden="true"></span></div>';
-  }
-
-  function showInboxQuestion(animate) {
-    var set = inbox.set;
-    var questions = C.questionsOf(set);
-    var question = questions[inbox.index];
-    var saved = (INBOX_RESPONSES[set.id] || {})[question.id];
-    var unitTag = C.unitsOf(set).length > 1
-      ? (C.unitOfQuestion(set, question.id) || {}).title || '' : '';
-    var choosing = question.type === 'single' || question.type === 'multiple';
-    var choices = choosing ? '<ul class="choices' + (question.type === 'multiple' ? ' multi' : '') +
-      '" id="choices" role="' + (question.type === 'multiple' ? 'group' : 'radiogroup') +
-      '" aria-label="Choices">' + question.choices.map(function (choice, i) {
-        return '<li class="choice-item" style="--i:' + i + '">' +
-          inboxChoiceRow(question, i) + '</li>';
-      }).join('') + '</ul>' : '';
-    var textField = question.type === 'text'
-      ? '<label class="inbox-field"><span class="sr-only">Your answer</span>' +
-        '<textarea id="inbox-text" rows="5" placeholder="' +
-          esc(question.placeholder || 'Your answer') + '"' + (inbox.sent ? ' readonly' : '') +
-          '>' + esc(inbox.draft.text) + '</textarea></label>'
-      : '';
-    var noteField = question.note
-      ? '<label class="inbox-field inbox-note"><span class="sr-only">Note</span>' +
-        '<input type="text" id="inbox-note" autocomplete="off" placeholder="' +
-          esc(question.type === 'text' ? 'Note (optional)' : (question.placeholder ||
-            'Note (optional)')) + '" value="' + esc(inbox.draft.note) + '"' +
-          (inbox.sent ? ' readonly' : '') + '></label>'
-      : '';
-    var last = C.nextWaiting(set, INBOX_RESPONSES[set.id], inbox.index) < 0;
-    var label = inbox.sent ? (last ? 'Finish' : 'Next question')
-      : (question.type === 'info' ? (saved ? 'Read again' : 'Mark as read')
-        : (saved ? 'Update answer' : 'Send answer'));
-
-    var card = document.getElementById('qcard');
-    card.className = 'card';
-    card.innerHTML =
-      '<div class="q-meta">' +
-        '<span class="tag">' + esc(set.title) + '</span>' +
-        (unitTag ? '<span class="tag units">' + esc(unitTag) + '</span>' : '') +
-        '<span class="tag">' + (inbox.index + 1) + ' of ' + questions.length + '</span>' +
-        '<span class="tag type-tag">' + TYPE_LABEL[question.type] + '</span>' +
-        (saved && !inbox.sent ? '<span class="tag mastered">Answered</span>' : '') +
-      '</div>' +
-      (question.passage ? '<div class="stimulus md">' + markdownHTML(question.passage) + '</div>' : '') +
-      inboxFiguresHTML(question) +
-      '<div class="stem" tabindex="-1">' + esc(question.question) + '</div>' +
-      choices + textField + noteField +
-      '<div class="actions">' +
-        '<button type="button" class="btn btn-primary" id="action">' + label + '</button>' +
-        (inbox.sent ? '' : '<button type="button" class="btn btn-ghost btn-sm" id="inbox-skip">' +
-          'Skip</button>') +
-        '<span class="kbdhint">' + (choosing ? '<kbd>A</kbd>–<kbd>Z</kbd> choose · ' : '') +
-          '<kbd>Enter</kbd> send / next' +
-          (question.type === 'text' ? ' · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> in the answer' : '') +
-        '</span>' +
-      '</div>' +
-      '<div id="feedback" aria-live="polite">' + inboxFeedbackHTML(question) + '</div>';
-    if (animate) card.classList.add('q-enter');
-    var view = document.getElementById('practice-view');
-    if (view) {
-      if (inbox.sent) view.setAttribute('data-mood', 'right');
-      else view.removeAttribute('data-mood');
-    }
-    paintInboxStatus();
-    bindInboxCard(question);
-    syncInboxAction(question);
-  }
-
-  function inboxFeedbackHTML(question) {
-    if (inbox.error) {
-      return '<div class="warnbox"><b>Not saved</b><p>' + esc(inbox.error) + '</p></div>';
-    }
-    if (!inbox.sent) return '';
-    var where = PERSISTENCE_MODE === 'disk'
-      ? 'Saved to <code>inbox/responses.json</code>.'
-      : 'Saved in this browser only: start the app with <code>./qt</code> to write it to disk.';
-    return '<div class="feedback correct">' +
-      '<div class="verdict"><span class="icon" aria-hidden="true">✓</span>' +
-        (question.type === 'info' ? 'Marked as read' : 'Answer recorded') + '</div>' +
-      (question.explanation ? '<div class="explanation md">' +
-        markdownHTML(question.explanation) + '</div>' : '') +
-      '<div class="reward small muted">' + where + '</div>' +
-      '</div>';
-  }
-
-  function bindInboxCard(question) {
-    $$('#choices .choice').forEach(function (button) {
-      button.addEventListener('click', function () {
-        toggleInboxChoice(parseInt(button.getAttribute('data-i'), 10));
-      });
-    });
-    var textArea = document.getElementById('inbox-text');
-    if (textArea) textArea.addEventListener('input', function () {
-      inbox.draft.text = textArea.value;
-      syncInboxAction(question);
-    });
-    var note = document.getElementById('inbox-note');
-    if (note) note.addEventListener('input', function () { inbox.draft.note = note.value; });
-    document.getElementById('action').addEventListener('click', inboxAction);
-    var skip = document.getElementById('inbox-skip');
-    if (skip) skip.addEventListener('click', skipInboxQuestion);
-  }
-
-  function syncInboxAction(question) {
-    var button = document.getElementById('action');
-    if (button) button.disabled = !inbox.sent && !C.responseReady(question, inbox.draft);
-  }
-
-  function toggleInboxChoice(index) {
-    if (inbox.sent) return;
-    var question = C.questionsOf(inbox.set)[inbox.index];
-    if (index < 0 || index >= question.choices.length) return;
-    var picks = inbox.draft.choices;
-    var at = picks.indexOf(index);
-    if (question.type === 'single') inbox.draft.choices = at >= 0 ? [] : [index];
-    else if (at >= 0) picks.splice(at, 1);
-    else picks.push(index);
-    $$('#choices .choice-row').forEach(function (row, i) {
-      var on = inbox.draft.choices.indexOf(i) >= 0;
-      row.className = 'choice-row live' + (on ? ' selected' : '');
-      $('.choice', row).setAttribute('aria-checked', String(on));
-    });
-    syncInboxAction(question);
-  }
-
-  function inboxAction() {
-    if (!inbox || inbox.busy) return;
-    if (inbox.sent) nextInboxQuestion();
-    else sendInboxAnswer();
-  }
-
-  async function sendInboxAnswer() {
-    var set = inbox.set;
-    var question = C.questionsOf(set)[inbox.index];
-    if (!C.responseReady(question, inbox.draft)) return;
-    var response = C.normalizeResponse(question, {
-      choices: inbox.draft.choices,
-      text: inbox.draft.text,
-      note: inbox.draft.note,
-      at: new Date().toISOString()
-    });
-    var current = inbox;
-    current.busy = true;
-    var error = await storeResponse(set, question.id, response);
-    current.busy = false;
-    if (inbox !== current) return;
-    if (error) {
-      inbox.error = error;
-      showInboxQuestion(false);
-      return;
-    }
-    INBOX_RESPONSES[set.id][question.id] = response;
-    inbox.sent = true;
-    inbox.error = '';
-    showInboxQuestion(false);
-    /* Every answer is a right one: the same pulse, sparks and chime as a
-     * correct quiz answer. */
-    flashCard({ correct: true, streak: 0 });
-    playVerdict({ correct: true, coin: 'new', streak: 0 });
-    burst(document.querySelector('#feedback .verdict .icon'), 16);
-    var action = document.getElementById('action');
-    if (action) action.focus({ preventScroll: true });
-  }
-
-  /* Disk when served by ./qt, this browser otherwise. Returns an error
-   * message, or '' when the answer is stored. */
-  async function storeResponse(set, questionId, response) {
-    if (PERSISTENCE_MODE !== 'disk') {
-      try {
-        var local = readLocalResponses();
-        local[set.id] = local[set.id] || {};
-        local[set.id][questionId] = response;
-        localStorage.setItem(INBOX_KEY, JSON.stringify(local));
-        return '';
-      } catch (err) {
-        return 'Browser storage is full or blocked.';
-      }
-    }
-    try {
-      var reply = await fetch('../api/responses', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: questionId, response: response })
-      });
-      if (reply.ok) return '';
-      var detail = '';
-      try { detail = (await reply.json()).error || ''; } catch (err) { detail = ''; }
-      return 'The server answered ' + reply.status + (detail ? ': ' + detail : '') + '.';
-    } catch (err) {
-      return 'The server could not be reached. Is ./qt still running?';
-    }
-  }
-
-  function skipInboxQuestion() {
-    var questions = C.questionsOf(inbox.set);
-    var next = C.nextWaiting(inbox.set, INBOX_RESPONSES[inbox.set.id], inbox.index);
-    if (next < 0 || next === inbox.index) next = (inbox.index + 1) % questions.length;
-    goInboxQuestion(next);
-  }
-
-  function nextInboxQuestion() {
-    var next = C.nextWaiting(inbox.set, INBOX_RESPONSES[inbox.set.id], inbox.index);
-    if (next < 0) {
-      inbox.done = true;
-      leaveCard(renderInboxDone);
-      return;
-    }
-    goInboxQuestion(next);
-  }
-
-  /* Same exit as a quiz question: slide out, then the next one slides in.
-   * The address follows, without a second render. */
-  function goInboxQuestion(index) {
-    leaveCard(function () {
-      openInboxQuestion(index);
-      history.replaceState(null, '',
-        inboxHref(inbox.set.id, C.questionsOf(inbox.set)[index].id));
-      lastRenderedHash = location.hash;
-      showInboxQuestion(true);
-      var stem = document.querySelector('#qcard .stem');
-      if (stem) stem.focus({ preventScroll: true });
-      window.scrollTo(0, 0);
-    });
-  }
-
-  function leaveCard(then) {
-    var card = document.getElementById('qcard');
-    if (reduceMotion() || !card) { then(); return; }
-    var current = inbox;
-    inbox.busy = true;
-    card.classList.add('q-leave');
-    setTimeout(function () {
-      current.busy = false;
-      if (inbox !== current || !card.isConnected) return;
-      then();
-    }, LEAVE_MS);
-  }
-
-  function renderInboxDone() {
-    var set = inbox.set;
-    var responses = INBOX_RESPONSES[set.id] || {};
-    var stats = C.inboxStats(set, responses);
-    setPageTitle(['Answered', set.title]);
-    appEl.innerHTML = '<div class="card inbox-done q-enter">' +
-      '<h1>All answered</h1>' +
-      '<p class="muted">' + plural(stats.answered, 'answer') + ' in ' + esc(set.title) + '. ' +
-        (PERSISTENCE_MODE === 'disk'
-          ? 'They are in <code>inbox/responses.json</code>.'
-          : 'They are saved in this browser.') + '</p>' +
-      '<ol class="inbox-summary">' + C.questionsOf(set).map(function (question) {
-        var response = responses[question.id];
-        var answer = !response ? '<span class="muted">no answer</span>'
-          : [response.labels.join(', '), response.text].filter(Boolean).map(esc).join(' · ') ||
-            '<span class="muted">' + (question.type === 'info' ? 'read' : 'answered') + '</span>';
-        return '<li><a href="' + esc(inboxHref(set.id, question.id)) + '">' +
-          esc(question.question) + '</a><span class="inbox-answer">' + answer +
-          (response && response.note ? ' <span class="muted">— ' + esc(response.note) +
-            '</span>' : '') + '</span></li>';
-      }).join('') + '</ol>' +
-      '<p class="row"><a class="btn btn-primary" href="' + inboxBack().href + '">Back to ' +
-        inboxBack().label.toLowerCase() + '</a></p></div>';
-    inbox = null;
-    var heading = $('#app h1');
-    if (heading) heading.setAttribute('tabindex', '-1');
-  }
-
-  /* Letters and digits pick, Enter sends and moves on; in the answer box
-   * Ctrl+Enter sends, and in the note Enter does. */
-  document.addEventListener('keydown', function (event) {
-    if (parseHash().path !== '/inbox' || !inbox || inbox.done) return;
-    if (document.querySelector('dialog[open]')) return;
-    if (event.metaKey || event.altKey) return;
-    var tag = (event.target.tagName || '').toLowerCase();
-    if (event.key === 'Enter') {
-      if (tag === 'textarea' && !event.ctrlKey) return;
-      if (tag === 'a' || (tag === 'button' && event.target.id !== 'action')) return;
-      event.preventDefault();
-      if (!event.repeat) inboxAction();
-      return;
-    }
-    if (event.ctrlKey || event.shiftKey) return;
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-    var question = C.questionsOf(inbox.set)[inbox.index];
-    if (question.type !== 'single' && question.type !== 'multiple') return;
-    var index = choiceKeyIndex(event);
-    if (index < 0 || index >= question.choices.length) return;
-    event.preventDefault();
-    toggleInboxChoice(index);
-  });
-
   /* ------------------------------------------------------------ boot */
   async function init() {
     applyTheme();
     appEl.innerHTML = '<div class="card"><p class="muted">Loading question sets…</p></div>';
     await loadBank();
     await initProgress();
-    overlayLocalResponses();
     restoreStoredSession();
     window.addEventListener('hashchange', render);
     window.addEventListener('resize', syncTableHint);

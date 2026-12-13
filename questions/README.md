@@ -211,12 +211,6 @@ To remove a set from the list, remove its folder name from `index.json`; the
 folder can stay on disk. Deleting the folder without editing the index produces a
 banner error, and the rest of the bank still loads.
 
-## The inbox lives elsewhere
-
-Questions asked *of* you, with no right answer, and the daily overview are not
-part of the bank. They live in `inbox/` at the top of the repository; see
-[inbox/README.md](../inbox/README.md).
-
 ## Archived sets, archived units and local copies
 
 Archiving a set stores a snapshot of all its units and a browser-local copy of its
