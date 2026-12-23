@@ -8,6 +8,9 @@ tracking, spaced review, and an archive for sets and units you have finished.
 No build step and no runtime dependencies: a static page plus one folder per set
 under `questions/`.
 
+**[Try it in the browser](https://naromil.github.io/question-trainer/)** with a few sample questions; your progress
+stays in that browser.
+
 ## Run it
 
 From the repository root:
@@ -216,6 +219,7 @@ icon.svg                application icon the desktop entry points at
 tools/test_core.js      node --test suite for core.js and the sample data
 tools/test_server.py    stdlib unittest suite for serve.py
 tools/fixture-bank/     small tracked bank the tests use when questions/ is empty
+demo/                   sample questions for the web demo (.github/workflows/pages.yml)
 tools/acceptance.py     acceptance gate over the real questions/ bank (hash-locked)
 AGENTS.md               notes for coding agents working in this repository
 LICENSE                 MIT licence
