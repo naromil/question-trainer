@@ -1,0 +1,108 @@
+{
+  "id": "places",
+  "title": "Places",
+  "questions": [
+    {
+      "id": "p1",
+      "question": "What is the capital of Canada?",
+      "choices": [
+        "Toronto",
+        "Montréal",
+        "Ottawa",
+        "Vancouver"
+      ],
+      "answer": 2,
+      "explanations": [
+        "The largest city, and the capital of Ontario only.",
+        "The largest city in Quebec.",
+        "Chosen in 1857, on the border of Ontario and Quebec.",
+        "The largest city in British Columbia, whose own capital is Victoria."
+      ]
+    },
+    {
+      "id": "p2",
+      "question": "What is the capital of Australia?",
+      "choices": [
+        "Canberra",
+        "Sydney",
+        "Melbourne",
+        "Perth"
+      ],
+      "answer": 0,
+      "explanations": [
+        "Built as the capital, between the rivals Sydney and Melbourne.",
+        "The largest city, but not the capital.",
+        "It was the seat of government until 1927.",
+        "The capital of Western Australia only."
+      ]
+    },
+    {
+      "id": "p3",
+      "question": "Which of these countries lies partly in Europe and partly in Asia?",
+      "choices": [
+        "Greece",
+        "Iran",
+        "Egypt",
+        "Turkey"
+      ],
+      "answer": 3,
+      "explanations": [
+        "It lies in Europe.",
+        "It lies in Asia.",
+        "It lies in Africa and Asia.",
+        "The Bosporus in Istanbul divides the two."
+      ]
+    },
+    {
+      "id": "p4",
+      "question": "Which line runs through Ecuador?",
+      "choices": [
+        "The Tropic of Cancer",
+        "The Equator",
+        "The Tropic of Capricorn",
+        "The Arctic Circle"
+      ],
+      "answer": 1,
+      "explanations": [
+        "That one runs through Mexico.",
+        "The country is named after it.",
+        "That one runs through Brazil and Chile.",
+        "That one runs through northern Canada."
+      ]
+    },
+    {
+      "id": "p5",
+      "question": "Which of these lakes has the largest surface?",
+      "choices": [
+        "Lake Superior",
+        "Lake Baikal",
+        "Lake Victoria",
+        "Lake Tanganyika"
+      ],
+      "answer": 0,
+      "explanations": [
+        "About 82,000 km², shared by Canada and the United States.",
+        "The deepest lake, and the one holding the most fresh water, but much narrower.",
+        "The largest in Africa, at about 69,000 km².",
+        "Very long and very deep, but narrow."
+      ]
+    },
+    {
+      "id": "p6",
+      "question": "Which ocean is the largest?",
+      "choices": [
+        "The Atlantic",
+        "The Indian",
+        "The Pacific",
+        "The Arctic"
+      ],
+      "answer": 2,
+      "explanations": [
+        "The second largest.",
+        "The third largest.",
+        "It covers more than all the land on Earth together.",
+        "The smallest."
+      ]
+    }
+  ]
+}

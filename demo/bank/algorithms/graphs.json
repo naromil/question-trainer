@@ -1,0 +1,108 @@
+{
+  "id": "graphs",
+  "title": "Graphs",
+  "questions": [
+    {
+      "id": "g1",
+      "question": "Which search is sure to find a path with the fewest edges?",
+      "choices": [
+        "Depth-first search",
+        "Breadth-first search",
+        "Both of them",
+        "Neither of them"
+      ],
+      "answer": 1,
+      "explanations": [
+        "It follows one path as far as it goes, which may be a detour.",
+        "It reaches everything one edge away, then two, so the first arrival is the shortest.",
+        "Depth-first search may arrive by a detour first.",
+        "Breadth-first search does, when every edge counts the same."
+      ]
+    },
+    {
+      "id": "g2",
+      "question": "Where does breadth-first search keep the vertices it will visit next?",
+      "choices": [
+        "In a queue",
+        "In a stack",
+        "In a heap",
+        "In a sorted list"
+      ],
+      "answer": 0,
+      "explanations": [
+        "First in, first out keeps the levels in order.",
+        "That turns it into depth-first search.",
+        "Dijkstra's algorithm does that, to pick the nearest.",
+        "No sorting is needed; they arrive in the right order."
+      ]
+    },
+    {
+      "id": "g3",
+      "question": "What can make Dijkstra's algorithm give a wrong distance?",
+      "choices": [
+        "A cycle in the graph",
+        "Two equally short paths",
+        "An edge with a negative weight",
+        "A vertex with many neighbours"
+      ],
+      "answer": 2,
+      "explanations": [
+        "Going around only adds length, so cycles do no harm.",
+        "It keeps either one; the distance is the same.",
+        "It never reopens a finished vertex, so a later discount is missed.",
+        "That costs time, not correctness."
+      ]
+    },
+    {
+      "id": "g4",
+      "question": "A tree has 20 vertices. How many edges does it have?",
+      "choices": [
+        "20",
+        "190",
+        "38",
+        "19"
+      ],
+      "answer": 3,
+      "explanations": [
+        "With 20 edges there would be a cycle.",
+        "That is every possible pair, a complete graph.",
+        "That counts every edge from both ends.",
+        "Every vertex except the root has exactly one edge to its parent."
+      ]
+    },
+    {
+      "id": "g5",
+      "question": "When can the vertices of a directed graph be put in topological order?",
+      "choices": [
+        "When it is connected",
+        "When it has no cycle",
+        "When it has a single source",
+        "When its edges have weights"
+      ],
+      "answer": 1,
+      "explanations": [
+        "Separate parts can simply follow one another.",
+        "In a cycle, every vertex would have to come before itself.",
+        "Any number of sources works.",
+        "Weights play no part."
+      ]
+    },
+    {
+      "id": "g6",
+      "question": "How does Kruskal's algorithm check that a new edge closes no cycle?",
+      "choices": [
+        "With union-find",
+        "With a priority queue",
+        "With an adjacency matrix",
+        "With a topological order"
+      ],
+      "answer": 0,
+      "explanations": [
+        "Two ends in the same group are already joined, so the edge would close a cycle.",
+        "That can hand out the edges by weight, but says nothing about cycles.",
+        "That only tells which vertices are neighbours.",
+        "That exists for directed graphs only."
+      ]
+    }
+  ]
+}

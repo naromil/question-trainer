@@ -1,0 +1,8 @@
+{
+  "id": "world-geography",
+  "title": "World geography",
+  "description": "Sample questions for the web demo.",
+  "units": [
+    "places.json"
+  ]
+}

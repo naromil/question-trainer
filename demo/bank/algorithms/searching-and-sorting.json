@@ -1,0 +1,108 @@
+{
+  "id": "searching-and-sorting",
+  "title": "Searching and sorting",
+  "questions": [
+    {
+      "id": "s1",
+      "question": "A sorted array holds 1,000 numbers. At most how many of them does binary search look at?",
+      "choices": [
+        "1,000",
+        "500",
+        "10",
+        "32"
+      ],
+      "answer": 2,
+      "explanations": [
+        "That is the worst case for looking one by one.",
+        "That is the average for looking one by one.",
+        "Every look halves what is left, and 2¹⁰ = 1,024 is already more than 1,000.",
+        "That is about the square root of 1,000, which is what jumping ahead in fixed steps would need."
+      ]
+    },
+    {
+      "id": "s2",
+      "question": "What must be true of an array before binary search works on it?",
+      "choices": [
+        "It is sorted",
+        "It has no repeats",
+        "Its length is a power of two",
+        "It holds only numbers"
+      ],
+      "answer": 0,
+      "explanations": [
+        "Only then does one comparison rule out a whole half.",
+        "Repeats are fine; the search ends on one of them.",
+        "Any length works; the halves just differ by one.",
+        "Anything that can be put in order works, such as words."
+      ]
+    },
+    {
+      "id": "s3",
+      "question": "Which of these takes O(n log n) time on every input?",
+      "choices": [
+        "Quicksort",
+        "Insertion sort",
+        "Bubble sort",
+        "Merge sort"
+      ],
+      "answer": 3,
+      "explanations": [
+        "Usually, but bad pivots make it O(n²).",
+        "It is O(n²) on a reversed array.",
+        "It is O(n²) on a reversed array.",
+        "It always splits in half and merges in linear time."
+      ]
+    },
+    {
+      "id": "s4",
+      "question": "An array is already almost sorted. Which sort finishes in close to linear time?",
+      "choices": [
+        "Selection sort",
+        "Insertion sort",
+        "Heapsort",
+        "Merge sort"
+      ],
+      "answer": 1,
+      "explanations": [
+        "It scans the whole rest for every position, sorted or not.",
+        "It only moves items that are out of place, and there are few.",
+        "It builds its heap and takes it apart either way.",
+        "The usual version splits and merges either way."
+      ]
+    },
+    {
+      "id": "s5",
+      "question": "When is a sort called stable?",
+      "choices": [
+        "When it uses no extra memory",
+        "When its running time never varies",
+        "When equal items keep their order",
+        "When it never compares an item twice"
+      ],
+      "answer": 2,
+      "explanations": [
+        "That is sorting in place.",
+        "Many stable sorts are faster on some inputs.",
+        "So you can sort by name, then by grade, and names stay in order within a grade.",
+        "That has nothing to do with stability."
+      ]
+    },
+    {
+      "id": "s6",
+      "question": "What does a hash table give up, compared with a sorted array?",
+      "choices": [
+        "Looking up one item quickly",
+        "Walking through it in order",
+        "Adding an item quickly",
+        "Removing an item quickly"
+      ],
+      "answer": 1,
+      "explanations": [
+        "This is what it is best at.",
+        "Hashing scatters neighbours, so order is lost.",
+        "It adds faster than a sorted array, which must make room.",
+        "It removes faster than a sorted array, which must close the gap."
+      ]
+    }
+  ]
+}

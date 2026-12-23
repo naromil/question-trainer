@@ -1,0 +1,9 @@
+{
+  "id": "algorithms",
+  "title": "Algorithms",
+  "description": "Sample questions for the web demo, in two units.",
+  "units": [
+    "searching-and-sorting.json",
+    "graphs.json"
+  ]
+}
